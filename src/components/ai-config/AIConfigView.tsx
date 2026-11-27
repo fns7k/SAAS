@@ -1,0 +1,329 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Sparkles,
+  ShieldCheck,
+  Save,
+  CheckCircle2,
+  Bot,
+  Play,
+  Zap,
+} from 'lucide-react';
+import { api, type AIReply } from '../../api/client';
+import { AIConfiguration } from '../../types';
+import { ModuleState } from '../layout/ModuleState';
+
+export const AIConfigView: React.FC = () => {
+  const [config, setConfig] = useState<AIConfiguration | null>(null);
+  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Sandbox simulation state
+  const [simPrompt, setSimPrompt] = useState('');
+  const [error, setError] = useState('');
+  const [simResult, setSimResult] = useState<AIReply | null>(null);
+  const [isSimulating, setIsSimulating] = useState(false);
+
+  useEffect(() => {
+    api.getAIConfig().then(setConfig).catch(err => setError(err.message));
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!config || isSaving) return;
+
+    setIsSaving(true);
+    setError('');
+    try {
+      const updated = await api.updateAIConfig(config);
+      setConfig(updated);
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 3000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSimulate = async () => {
+    if (!simPrompt.trim() || isSimulating) return;
+    setIsSimulating(true);
+    setSimResult(null);
+    setError('');
+    try {
+      const res = await api.simulateAI(simPrompt.trim());
+      setSimResult(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSimulating(false);
+    }
+  };
+
+  if (!config) {
+    return <div className="vz-module-card">{error ? <p role="alert" className="vz-feedback">{error}</p> :
+      <ModuleState icon={Bot} title="Carregando configurações da IA…" loading />}</div>;
+  }
+
+  return (
+    <div className="space-y-5">
+      {error && <p role="alert" className="vz-feedback">{error}</p>}
+      {savedSuccess && (
+          <div role="status" className="px-3 py-2 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-sm font-semibold flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            Configurações salvas.
+          </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Left 2 Cols: Form */}
+        <form onSubmit={handleSave} className="lg:col-span-2 space-y-5">
+          {/* Section 1: System Instruction */}
+          <div className="vz-module-card space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="vz-module-title" htmlFor="ai-system-instruction">
+                <Sparkles size={18} aria-hidden="true" />
+                Instruções do sistema
+              </label>
+              <span className="vz-module-tag" data-tone="green">Google Gemini</span>
+            </div>
+
+            <textarea
+              id="ai-system-instruction"
+              value={config.systemInstruction}
+              onChange={(e) => setConfig({ ...config, systemInstruction: e.target.value })}
+              rows={8}
+              className="vz-form-field w-full p-3 text-sm border rounded-xl leading-relaxed"
+            />
+            <p className="text-xs text-muted-foreground">
+              Define a persona corporativa, tom de voz, regras de não-alucinação e restrições éticas de atendimento.
+            </p>
+          </div>
+
+          <fieldset className="vz-module-card space-y-3 text-sm">
+            <legend className="px-2 font-semibold">Operação da IA e horário de atendimento</legend>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={config.enabled}
+              onChange={e => setConfig({ ...config, enabled: e.target.checked })} />Habilitar automação</label>
+            <label className="block">Fuso horário<input required className="w-full rounded-lg border p-2" value={config.businessHours.timezone}
+              onChange={e => setConfig({ ...config, businessHours: { ...config.businessHours, timezone: e.target.value } })} /></label>
+            <div className="flex flex-wrap gap-3">
+              {['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map((day,index) => <label key={day} className="flex gap-1">
+                <input type="checkbox" checked={config.businessHours.days.includes(index)} onChange={e => setConfig({ ...config, businessHours: {
+                  ...config.businessHours, days: e.target.checked ? [...config.businessHours.days,index] : config.businessHours.days.filter(value => value !== index)
+                } })} />{day}</label>)}
+            </div>
+            <div className="flex flex-wrap gap-3">{(['start','end'] as const).map(key => <label key={key}>
+              {key === 'start' ? 'Início' : 'Fim'} <input type="time" required className="rounded-lg border p-2" value={config.businessHours[key]}
+                onChange={e => setConfig({ ...config, businessHours: { ...config.businessHours, [key]: e.target.value } })} /></label>)}</div>
+          </fieldset>
+
+          {/* Section 2: Model & Hyperparameters */}
+          <div className="vz-module-card space-y-4">
+            <h3 className="vz-module-title">
+              <Bot size={18} aria-hidden="true" /> Parâmetros do modelo
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">Modelo de IA Oficial</label>
+                <input required value={config.model} onChange={e => setConfig({ ...config, model: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              </div>
+
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">Tom de Voz</label>
+                <input
+                  type="text"
+                  value={config.toneOfVoice}
+                  onChange={(e) => setConfig({ ...config, toneOfVoice: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between mb-1">
+                  <label className="text-slate-600 font-medium">Temperatura: {config.temperature}</label>
+                  <span className="text-slate-400 text-[10px]">Mais preciso &bull; Baixa criatividade</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={config.temperature}
+                  onChange={(e) => setConfig({ ...config, temperature: parseFloat(e.target.value) })}
+                  className="w-full accent-emerald-600"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between mb-1">
+                  <label className="text-slate-600 font-medium">
+                    Limiar de Confiança para Handoff: {(config.confidenceThreshold * 100).toFixed(0)}%
+                  </label>
+                  <span className="text-slate-400 text-[10px]">Abaixo disso transfere</span>
+                </div>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="0.95"
+                  step="0.05"
+                  value={config.confidenceThreshold}
+                  onChange={(e) => setConfig({ ...config, confidenceThreshold: parseFloat(e.target.value) })}
+                  className="w-full accent-amber-600"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 3: Enabled Tools */}
+          <div className="vz-module-card space-y-3">
+            <h3 className="vz-module-title">
+              <ShieldCheck size={18} aria-hidden="true" /> Ferramentas da IA
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-emerald-50/50">
+                <input
+                  type="checkbox"
+                  checked={config.toolsEnabled.catalogSearch}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      toolsEnabled: { ...config.toolsEnabled, catalogSearch: e.target.checked },
+                    })
+                  }
+                  className="w-4 h-4 text-emerald-600 rounded-md focus:ring-emerald-500"
+                />
+                <div>
+                  <span className="font-bold text-slate-800 block">consultarCatalogo</span>
+                  <span className="text-[11px] text-slate-500">Busca produtos, SKUs e dimensões de vidro</span>
+                </div>
+              </label>
+
+              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-emerald-50/50">
+                <input
+                  type="checkbox"
+                  checked={config.toolsEnabled.knowledgeRAG}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      toolsEnabled: { ...config.toolsEnabled, knowledgeRAG: e.target.checked },
+                    })
+                  }
+                  className="w-4 h-4 text-emerald-600 rounded-md focus:ring-emerald-500"
+                />
+                <div>
+                  <span className="font-bold text-slate-800 block">consultarBaseConhecimento</span>
+                  <span className="text-[11px] text-slate-500">Recupera documentos de sustentabilidade e SAC</span>
+                </div>
+              </label>
+
+              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-emerald-50/50">
+                <input
+                  type="checkbox"
+                  checked={config.toolsEnabled.humanHandoff}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      toolsEnabled: { ...config.toolsEnabled, humanHandoff: e.target.checked },
+                    })
+                  }
+                  className="w-4 h-4 text-emerald-600 rounded-md focus:ring-emerald-500"
+                />
+                <div>
+                  <span className="font-bold text-slate-800 block">solicitarAtendimentoHumano</span>
+                  <span className="text-[11px] text-slate-500">Transfere para fila humana com motivo e resumo</span>
+                </div>
+              </label>
+
+              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-emerald-50/50">
+                <input
+                  type="checkbox"
+                  checked={config.toolsEnabled.commercialLead}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      toolsEnabled: { ...config.toolsEnabled, commercialLead: e.target.checked },
+                    })
+                  }
+                  className="w-4 h-4 text-emerald-600 rounded-md focus:ring-emerald-500"
+                />
+                <div>
+                  <span className="font-bold text-slate-800 block">registrarLeadComercial</span>
+                  <span className="text-[11px] text-slate-500">Captura CNPJ e volume para cotação B2B</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="vz-primary-button"
+            >
+              <Save className="w-4 h-4" />
+              {isSaving ? 'Salvando…' : 'Salvar configuração'}
+            </button>
+          </div>
+        </form>
+
+        {/* Right Col: Sandbox Prompt Tester */}
+        <div className="vz-module-card self-start min-w-0 space-y-4">
+          <div className="space-y-3">
+            <h3 className="vz-module-title">
+              <Zap size={18} aria-hidden="true" /> Teste de resposta
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Envie uma pergunta para testar o comportamento da IA com a configuração salva.
+            </p>
+
+            <textarea
+              aria-label="Pergunta de teste"
+              value={simPrompt}
+              onChange={(e) => setSimPrompt(e.target.value)}
+              rows={3}
+              className="vz-form-field w-full p-2.5 text-sm border rounded-xl"
+              placeholder="Digite uma pergunta…"
+            />
+
+            <button
+              type="button"
+              onClick={handleSimulate}
+              disabled={!simPrompt.trim() || isSimulating}
+              className="vz-primary-button w-full"
+            >
+              <Play className="w-3.5 h-3.5" />
+              {isSimulating ? 'Gerando resposta…' : 'Simular resposta'}
+            </button>
+          </div>
+
+          {simResult && (
+            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2.5 mt-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-emerald-800">
+                  Intenção: {simResult.detectedIntent}
+                </span>
+                <span className="text-slate-500">
+                  Tokens {simResult.tokensUsed ?? '—'}
+                </span>
+              </div>
+
+              <div className="text-slate-800 whitespace-pre-wrap leading-relaxed text-[11px]">
+                {simResult.replyText}
+              </div>
+
+              {simResult.shouldHandoff && (
+                <div className="p-2 bg-amber-100/70 border border-amber-300 rounded-lg text-[10px] text-amber-900 font-semibold">
+                  ⚠️ Gatilho de Handoff Ativado: {simResult.handoffReason}
+                </div>
+              )}
+            </div>
+          )}
+
+        </div>
+      </div>
+    </div>
+  );
+};

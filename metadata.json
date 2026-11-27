@@ -1,0 +1,6 @@
+{
+  "name": "Vitazza Smart Atendimento",
+  "description": "Plataforma empresarial de atendimento automatizado com IA (Google Gemini), RAG sobre catálogo e sustentabilidade em vidro, triagem inteligente e central de atendimento humano.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

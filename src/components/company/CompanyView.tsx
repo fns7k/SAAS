@@ -1,0 +1,328 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Building2, CalendarDays, CircleAlert, CircleCheck, Clock3, Globe2, Layers3, MapPin, MessageSquareText, Save, Settings2 } from 'lucide-react';
+import { api } from '../../api/client';
+import type { CompanySettings, Department, Holiday, Unit } from '../../types';
+
+const card = 'min-w-0 rounded-2xl border border-[#e0e7e0] bg-white';
+const input = 'mt-1.5 min-h-11 w-full rounded-[10px] border border-[#dce5dd] bg-white px-3 py-2 text-sm font-medium text-[#152720] disabled:border-[#e8ede6] disabled:bg-[#f8f9f6] disabled:text-[#5d7065]';
+const primary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white hover:bg-[#12543b] disabled:opacity-50';
+const muted = 'text-sm text-[#5d7065]';
+const days = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const dateFormat = new Intl.DateTimeFormat('pt-BR', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+type CompanyData = { company: CompanySettings; departments: Department[]; holidays: Holiday[]; units: Unit[] };
+
+function CardHeading({ icon: Icon, title, description }: { icon: typeof Building2; title: string; description?: string }) {
+  return <div className="flex items-center gap-3">
+    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#e7f3eb] text-[#176548]"><Icon size={19} aria-hidden="true" /></span>
+    <div className="min-w-0"><h2 className="font-bold text-[#152720]">{title}</h2>{description && <p className="mt-0.5 text-xs text-[#5d7065]">{description}</p>}</div>
+  </div>;
+}
+
+function Fields({ children, disabled }: { children: ReactNode; disabled: boolean }) {
+  return <fieldset disabled={disabled} className="mt-5 grid min-w-0 gap-x-4 gap-y-3.5 sm:grid-cols-2">{children}</fieldset>;
+}
+
+function OptionalField({ name, label, value, fullWidth = false, maxLength }: { name: string; label: string; value: unknown; fullWidth?: boolean; maxLength?: number }) {
+  return <label className={'min-w-0 text-xs font-semibold text-[#5d7065]' + (fullWidth ? ' sm:col-span-2' : '')}>
+    {label}<input name={name} className={input} defaultValue={String(value ?? '')} maxLength={maxLength} />
+  </label>;
+}
+
+function SwitchField({ name, label, checked }: { name: string; label: string; checked: boolean }) {
+  return <label className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-[#e0e7e0] bg-[#f8f9f6] px-3.5 py-3 text-sm font-medium text-[#152720]">
+    {label}
+    <span className="relative flex shrink-0">
+      <input type="checkbox" name={name} defaultChecked={checked} className="peer sr-only" />
+      <span aria-hidden="true" className="h-6 w-10 rounded-full bg-[#acbbb0] transition-colors peer-checked:bg-[#176548] peer-focus-visible:ring-2 peer-focus-visible:ring-[#176548] peer-focus-visible:ring-offset-2 peer-disabled:opacity-60" />
+      <span aria-hidden="true" className="pointer-events-none absolute top-1 left-1 size-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4" />
+    </span>
+  </label>;
+}
+
+export function CompanyView({ canEdit = true }: { canEdit?: boolean }) {
+  const [data, setData] = useState<CompanyData>();
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    setError('');
+    Promise.all([api.getCompany(), api.getDepartments(), api.getHolidays(), api.getUnits()])
+      .then(([company, departments, holidays, units]) => { if (live) setData({ company, departments, holidays, units }); })
+      .catch(err => { if (live) setError(err instanceof Error ? err.message : String(err)); });
+    return () => { live = false; };
+  }, [attempt]);
+
+  async function save(event: FormEvent<HTMLFormElement>, company: CompanySettings) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const value = (key: string) => String(fields.get(key) ?? '').trim();
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const hours = days.map((_, day) => ({
+        day,
+        enabled: fields.has(`hours_${day}_enabled`),
+        opensAt: value(`hours_${day}_opensAt`) || undefined,
+        closesAt: value(`hours_${day}_closesAt`) || undefined,
+      }));
+      const messages = {
+        ...company.messages,
+        presentation: value('presentation'), start: value('start'), waiting: value('waiting'), end: value('end'),
+        out_of_hours: value('outOfHours'), interval: value('interval'), paused: value('paused'), holiday: value('holiday'),
+      };
+      const saved = await api.updateCompany({
+        legalName: value('legalName'), displayName: value('displayName'), taxId: value('taxId'), timezone: value('timezone'),
+        address: { ...company.address, street: value('street'), city: value('city'), state: value('state'), postalCode: value('postalCode') },
+        settings: {
+          ...company.settings,
+          autoCloseHours: Number(fields.get('autoCloseHours')),
+          maxInvalidAttempts: Number(fields.get('maxInvalidAttempts')),
+          maxActivePerOperator: Number(fields.get('maxActivePerOperator')),
+          sequentialDistribution: fields.has('sequentialDistribution'),
+          showOperatorName: fields.has('showOperatorName'),
+        },
+        messages, hours,
+      });
+      setData(current => current && { ...current, company: saved });
+      setNotice('Configurações salvas.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!data) {
+    if (error) return <div className={card + ' flex flex-wrap items-center gap-3 p-5 text-sm'}>
+      <p role="alert" className="flex grow items-center gap-2 text-red-800"><CircleAlert size={18} />{error}</p>
+      <button type="button" className={primary} onClick={() => setAttempt(value => value + 1)}>Tentar novamente</button>
+    </div>;
+    return <div className="space-y-4" role="status" aria-busy="true">
+      <span className="sr-only">Carregando configurações da empresa…</span>
+      <div className={card + ' flex h-28 items-center gap-3 px-6 motion-safe:animate-pulse'} aria-hidden="true">
+        <div className="size-12 shrink-0 rounded-xl bg-[#e7f3eb]" />
+        <div className="space-y-2"><div className="h-5 w-28 rounded-md bg-[#edf1eb]" /><div className="h-3 w-24 rounded bg-[#edf1eb]" /></div>
+      </div>
+      <div className={card + ' grid h-64 content-start gap-4 p-6 motion-safe:animate-pulse sm:grid-cols-2'} aria-hidden="true">
+        {[0, 1, 2, 3].map(key => <div key={key} className="space-y-2"><div className="h-2 w-20 rounded-full bg-[#e7f3eb]" /><div className="h-10 rounded-[10px] bg-[#edf1eb]" /></div>)}
+      </div>
+    </div>;
+  }
+
+  const { company, departments, holidays, units } = data;
+  const location = [company.address.city, company.address.state].filter(Boolean).join(', ');
+  const initials = company.displayName.trim().split(/\s+/).slice(0, 2).map(name => name[0]).join('');
+  const displayHolidays = holidays.filter(holiday => holiday.active);
+  return <section className="space-y-5">
+    <header className="relative overflow-hidden rounded-2xl bg-[#17392d] px-5 py-6 text-white sm:px-6">
+      <div className="pointer-events-none absolute -top-24 -right-14 size-60 rounded-full border border-white/10 ring-[24px] ring-white/5" aria-hidden="true" />
+      <div className="relative flex flex-wrap items-center gap-3 sm:gap-4">
+        <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl border border-[#7ba592] bg-white/10 font-display text-lg font-bold text-[#d1e8d8] sm:size-14">{initials || <Building2 size={24} />}</span>
+        <div className="min-w-0 flex-1">
+          <h2 className="break-words text-xl font-bold tracking-tight sm:text-2xl">{company.displayName}</h2>
+          <p className="mt-1 break-words text-sm text-[#cde5d5]">{company.legalName}</p>
+        </div>
+        <div className="basis-full space-y-1.5 text-xs text-[#cde5d5] sm:basis-auto">
+          {location && <p className="flex items-center gap-2"><MapPin size={14} />{location}</p>}
+          <p className="flex items-center gap-2"><Globe2 size={14} />{company.timezone}</p>
+        </div>
+      </div>
+    </header>
+    {error && <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"><CircleAlert size={18} />{error}</p>}
+    {notice && <p role="status" className="flex items-center gap-2 rounded-xl border border-[#d5e9dc] bg-[#e7f3eb] px-4 py-3 text-sm font-medium text-[#176548]"><CircleCheck size={18} />{notice}</p>}
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.52fr)]">
+      <form onSubmit={event => { if (canEdit && !busy) void save(event, company); else event.preventDefault(); }} className="space-y-4" aria-busy={busy}>
+        <section className={card + ' p-5 sm:p-6'}>
+          <CardHeading icon={Building2} title="Cadastro e endereço" />
+          <Fields disabled={!canEdit || busy}>
+            <label className="min-w-0 text-xs font-semibold text-[#5d7065]">Razão social<input name="legalName" className={input} defaultValue={company.legalName} maxLength={255} required /></label>
+            <label className="min-w-0 text-xs font-semibold text-[#5d7065]">Nome exibido<input name="displayName" className={input} defaultValue={company.displayName} maxLength={255} required /></label>
+            <OptionalField name="taxId" label="CNPJ" value={company.taxId} maxLength={40} />
+            <label className="min-w-0 text-xs font-semibold text-[#5d7065]">Fuso horário<input name="timezone" className={input} defaultValue={company.timezone} required /></label>
+            <OptionalField name="street" label="Rua" value={company.address.street} fullWidth />
+            <OptionalField name="city" label="Cidade" value={company.address.city} />
+            <OptionalField name="state" label="UF" value={company.address.state} />
+            <OptionalField name="postalCode" label="CEP" value={company.address.postalCode} />
+          </Fields>
+        </section>
+        <section className={card + ' p-5 sm:p-6'}>
+          <CardHeading icon={Settings2} title="Regras de atendimento" />
+          <Fields disabled={!canEdit || busy}>
+            {([
+              ['autoCloseHours', 'Encerramento por inatividade (horas)', 0, 0],
+              ['maxInvalidAttempts', 'Máximo de respostas inválidas', 1, 3],
+              ['maxActivePerOperator', 'Atendimentos ativos por operador', 1, 5],
+            ] as const).map(([key, label, min, fallback]) => <label className="min-w-0 text-xs font-semibold text-[#5d7065]" key={key}>
+              {label}<input name={key} type="number" min={min} defaultValue={Number(company.settings[key] ?? fallback)} required className={input} />
+            </label>)}
+            <div className="grid gap-2.5 sm:col-span-2 sm:grid-cols-2">
+              <SwitchField name="sequentialDistribution" label="Distribuição sequencial" checked={Boolean(company.settings.sequentialDistribution)} />
+              <SwitchField name="showOperatorName" label="Exibir nome do operador" checked={company.settings.showOperatorName !== false} />
+            </div>
+          </Fields>
+        </section>
+        <section className={card + ' p-5 sm:p-6'}>
+          <CardHeading icon={Clock3} title="Expediente semanal" description="Configure os horários usados pelo fluxo de atendimento." />
+          <fieldset disabled={!canEdit || busy} className="mt-4 divide-y divide-[#edf1eb]">
+            {days.map((dayName, day) => {
+              const hours = company.hours.find(item => item.day === day);
+              return <div key={day} className="grid items-center gap-2 py-3 sm:grid-cols-[minmax(110px,1fr)_auto_1fr_1fr]">
+                <span className="text-sm font-medium text-[#152720]">{dayName}</span>
+                <label className="flex items-center gap-2 text-xs text-[#5d7065]"><input type="checkbox" name={`hours_${day}_enabled`} defaultChecked={Boolean(hours?.enabled)} />Aberto</label>
+                <label className="text-xs text-[#5d7065]">Abre<input type="time" name={`hours_${day}_opensAt`} className={input} defaultValue={hours?.opensAt?.slice(0, 5) ?? ''} /></label>
+                <label className="text-xs text-[#5d7065]">Fecha<input type="time" name={`hours_${day}_closesAt`} className={input} defaultValue={hours?.closesAt?.slice(0, 5) ?? ''} /></label>
+              </div>;
+            })}
+          </fieldset>
+        </section>
+        <section className={card + ' p-5 sm:p-6'}>
+          <CardHeading icon={MessageSquareText} title="Mensagens automáticas" />
+          <Fields disabled={!canEdit || busy}>
+            {([
+              ['presentation', 'Apresentação', company.messages.presentation],
+              ['start', 'Início do atendimento', company.messages.start],
+              ['waiting', 'Aguardando na fila', company.messages.waiting],
+              ['end', 'Término do atendimento', company.messages.end],
+              ['outOfHours', 'Fora do expediente', company.messages.out_of_hours],
+              ['interval', 'Intervalo entre atendimentos', company.messages.interval],
+              ['paused', 'Atendimento em pausa', company.messages.paused],
+              ['holiday', 'Feriados', company.messages.holiday],
+            ] as const).map(([key, label, message]) => <label className="min-w-0 text-xs font-semibold text-[#5d7065]" key={key}>
+              {label}<textarea rows={3} name={key} className={input + ' resize-y'} defaultValue={message ?? ''} maxLength={8000} required />
+            </label>)}
+          </Fields>
+        </section>
+        {canEdit && <div className="flex justify-end"><button className={primary} disabled={busy}><Save size={16} />{busy ? 'Salvando…' : 'Salvar configurações'}</button></div>}
+      </form>
+
+      <aside className="space-y-4">
+        <section className={card + ' p-5'}>
+          <CardHeading icon={Clock3} title="Expediente" />
+          {company.hours.length === 0 ? <p className={'mt-4 ' + muted}>Nenhum horário cadastrado.</p> : <dl className="mt-3 divide-y divide-[#edf1eb]">
+            {[...company.hours].sort((a, b) => (a.day + 6) % 7 - (b.day + 6) % 7).map(hour => <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm last:pb-0" key={hour.day}>
+              <dt className="font-medium text-[#152720]">{days[hour.day]}</dt>
+              <dd className={hour.enabled && hour.opensAt && hour.closesAt ? 'rounded-md bg-[#e7f3eb] px-2 py-0.5 text-xs font-semibold tabular-nums text-[#176548]' : 'text-xs text-[#5d7065]'}>
+                {hour.enabled && hour.opensAt && hour.closesAt ? `${hour.opensAt.slice(0, 5)} – ${hour.closesAt.slice(0, 5)}` : 'Fechado'}
+              </dd>
+            </div>)}
+          </dl>}
+        </section>
+        <section className={card + ' p-5'}>
+          <CardHeading icon={Layers3} title="Setores e unidades" />
+          <DepartmentManager departments={departments} canEdit={canEdit} onChange={() => setAttempt(value => value + 1)} />
+          <h3 className="mt-4 border-t border-[#edf1eb] pt-4 text-xs font-semibold text-[#5d7065]">Unidades</h3>
+          <UnitManager units={units} departments={departments} canEdit={canEdit} onChange={() => setAttempt(value => value + 1)} />
+        </section>
+        <section className={card + ' p-5'}>
+          <CardHeading icon={CalendarDays} title="Feriados" />
+          {displayHolidays.length ? <details className="mt-3">
+            <summary className="cursor-pointer text-sm font-medium text-[#176548]">{displayHolidays.length} {displayHolidays.length === 1 ? 'feriado ativo' : 'feriados ativos'}</summary>
+            <ul className="mt-2 divide-y divide-[#edf1eb]">{displayHolidays.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><span className="text-[#152720]">{item.name}</span><span className="text-xs text-[#5d7065]">{dateFormat.format(new Date(item.date))}</span></li>)}</ul>
+          </details> : <p className={'mt-3 ' + muted}>Nenhum feriado ativo.</p>}
+        </section>
+      </aside>
+    </div>
+  </section>;
+}
+
+function DepartmentManager({ departments, canEdit, onChange }: { departments: Department[]; canEdit: boolean; onChange: () => void }) {
+  const [editing, setEditing] = useState<Department>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    setBusy(true); setError('');
+    try {
+      await api.saveDepartment({
+        id: editing?.id,
+        name: String(form.get('name') ?? '').trim(),
+        parentId: String(form.get('parentId') ?? '') || undefined,
+        color: String(form.get('color') ?? '#176548'),
+        schedule: editing?.schedule ?? {},
+        settings: { ...(editing?.settings ?? {}), visibleInMenu: form.has('visibleInMenu'), onlineOnly: form.has('onlineOnly'), defaultPhrase: String(form.get('defaultPhrase') ?? '').trim() },
+      });
+      setEditing(undefined); formElement.reset(); onChange();
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  }
+  async function remove(item: Department) {
+    if (!window.confirm(`Excluir o setor “${item.name}”?`)) return;
+    setBusy(true); setError('');
+    try { await api.deleteDepartment(item.id); onChange(); }
+    catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  }
+  return <div className="mt-2 space-y-2">
+    {departments.length ? <ul className="flex flex-wrap gap-1.5">{departments.map(item => <li key={item.id} className="inline-flex max-w-full items-center gap-1.5 break-words rounded-full border border-[#e0e7e0] px-2.5 py-1 text-xs font-medium text-[#152720]"><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: item.color }} aria-hidden="true" />{item.name}{canEdit && <><button type="button" className="ml-1 text-[#176548] underline" onClick={() => setEditing(item)}>Editar</button><button type="button" disabled={busy} className="text-red-700 underline disabled:opacity-50" onClick={() => void remove(item)}>Excluir</button></>}</li>)}</ul> : <p className={muted}>Nenhum setor cadastrado.</p>}
+    {canEdit && <>
+      <button type="button" className="text-xs font-semibold text-[#176548] underline" onClick={() => setEditing(editing ? undefined : { id: '', name: '', color: '#176548', schedule: {}, settings: {} })}>{editing?.id ? 'Cancelar edição' : editing ? 'Cancelar' : '+ Cadastrar setor'}</button>
+      {editing && <form onSubmit={event => void submit(event)} className="mt-2 grid gap-2 rounded-xl border border-[#e0e7e0] bg-[#f8f9f6] p-3">
+        <strong className="text-xs text-[#152720]">{editing.id ? 'Editar setor' : 'Novo setor'}</strong>
+        <label className="text-xs font-medium text-[#5d7065]">Nome<input name="name" className={input} defaultValue={editing.name} required maxLength={100} /></label>
+        <label className="text-xs font-medium text-[#5d7065]">Setor superior<select name="parentId" className={input} defaultValue={editing.parentId ?? ''}><option value="">Sem setor superior</option>{departments.filter(item => item.id !== editing.id).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label className="text-xs font-medium text-[#5d7065]">Cor<input name="color" type="color" className={input + ' p-1'} defaultValue={editing.color} /></label>
+        <label className="text-xs font-medium text-[#5d7065]">Frase padrão<textarea name="defaultPhrase" className={input} rows={2} maxLength={2000} defaultValue={String(editing.settings.defaultPhrase ?? '')} /></label>
+        <label className="flex items-center gap-2 text-xs text-[#152720]"><input name="visibleInMenu" type="checkbox" defaultChecked={editing.settings.visibleInMenu !== false} />Exibir no menu do chatbot</label>
+        <label className="flex items-center gap-2 text-xs text-[#152720]"><input name="onlineOnly" type="checkbox" defaultChecked={Boolean(editing.settings.onlineOnly)} />Encaminhar apenas para operadores online</label>
+        {error && <p role="alert" className="text-xs text-red-800">{error}</p>}
+        <button className={primary} disabled={busy}><Save size={14} />{busy ? 'Salvando…' : 'Salvar setor'}</button>
+      </form>}
+    </>}
+  </div>;
+}
+
+function UnitManager({ units, departments, canEdit, onChange }: { units: Unit[]; departments: Department[]; canEdit: boolean; onChange: () => void }) {
+  const [editing, setEditing] = useState<Unit>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const field = (name: string) => String(form.get(name) ?? '').trim();
+    const latitude = field('latitude'); const longitude = field('longitude');
+    setBusy(true); setError('');
+    try {
+      await api.saveUnit({
+        id: editing?.id, chatbotName: field('chatbotName'), internalName: field('internalName'), departmentId: field('departmentId') || undefined,
+        latitude: latitude ? Number(latitude) : undefined, longitude: longitude ? Number(longitude) : undefined,
+        address: { street: field('street'), city: field('city'), state: field('state'), postalCode: field('postalCode') }, active: form.has('active'),
+      });
+      setEditing(undefined); formElement.reset(); onChange();
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  }
+  async function remove(item: Unit) {
+    if (!window.confirm(`Excluir a unidade “${item.internalName}”?`)) return;
+    setBusy(true); setError('');
+    try { await api.deleteUnit(item.id); onChange(); }
+    catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  }
+  return <div className="mt-1 space-y-2">
+    {units.length ? <ul className="divide-y divide-[#edf1eb]">{units.map(item => <li key={item.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm text-[#152720]"><MapPin size={14} className="shrink-0 text-[#176548]" />{item.internalName}{!item.active && <span className="text-xs text-[#5d7065]">Inativa</span>}{canEdit && <span className="ml-auto flex gap-2 text-xs"><button type="button" className="text-[#176548] underline" onClick={() => setEditing(item)}>Editar</button><button type="button" disabled={busy} className="text-red-700 underline disabled:opacity-50" onClick={() => void remove(item)}>Excluir</button></span>}</li>)}</ul> : <p className={muted}>Nenhuma unidade cadastrada.</p>}
+    {canEdit && <>
+      <button type="button" className="text-xs font-semibold text-[#176548] underline" onClick={() => setEditing(editing ? undefined : { id: '', chatbotName: '', internalName: '', address: {}, active: true })}>{editing?.id ? 'Cancelar edição' : editing ? 'Cancelar' : '+ Cadastrar unidade'}</button>
+      {editing && <form onSubmit={event => void submit(event)} className="mt-2 grid gap-2 rounded-xl border border-[#e0e7e0] bg-[#f8f9f6] p-3">
+        <strong className="text-xs text-[#152720]">{editing.id ? 'Editar unidade' : 'Nova unidade'}</strong>
+        <label className="text-xs font-medium text-[#5d7065]">Nome no chatbot<input name="chatbotName" className={input} defaultValue={editing.chatbotName} required maxLength={100} /></label>
+        <label className="text-xs font-medium text-[#5d7065]">Nome interno<input name="internalName" className={input} defaultValue={editing.internalName} required maxLength={100} /></label>
+        <label className="text-xs font-medium text-[#5d7065]">Setor<select name="departmentId" className={input} defaultValue={editing.departmentId ?? ''}><option value="">Sem vínculo</option>{departments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label className="text-xs font-medium text-[#5d7065]">Endereço<input name="street" className={input} defaultValue={String(editing.address.street ?? '')} maxLength={255} /></label>
+        <div className="grid grid-cols-2 gap-2"><label className="text-xs font-medium text-[#5d7065]">Cidade<input name="city" className={input} defaultValue={String(editing.address.city ?? '')} maxLength={100} /></label><label className="text-xs font-medium text-[#5d7065]">UF<input name="state" className={input} defaultValue={String(editing.address.state ?? '')} maxLength={2} /></label></div>
+        <label className="text-xs font-medium text-[#5d7065]">CEP<input name="postalCode" className={input} defaultValue={String(editing.address.postalCode ?? '')} maxLength={20} /></label>
+        <div className="grid grid-cols-2 gap-2"><label className="text-xs font-medium text-[#5d7065]">Latitude<input name="latitude" type="number" step="any" min="-90" max="90" className={input} defaultValue={editing.latitude ?? ''} /></label><label className="text-xs font-medium text-[#5d7065]">Longitude<input name="longitude" type="number" step="any" min="-180" max="180" className={input} defaultValue={editing.longitude ?? ''} /></label></div>
+        <label className="flex items-center gap-2 text-xs text-[#152720]"><input name="active" type="checkbox" defaultChecked={editing.active} />Unidade ativa</label>
+        {error && <p role="alert" className="text-xs text-red-800">{error}</p>}
+        <button className={primary} disabled={busy}><Save size={14} />{busy ? 'Salvando…' : 'Salvar unidade'}</button>
+      </form>}
+    </>}
+  </div>;
+}

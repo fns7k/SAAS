@@ -1,0 +1,251 @@
+import { HttpError, digest } from './auth';
+import { audit, getAIConfig, one, query, rows, transaction } from './db';
+import { geminiService, withinBusinessHours } from './gemini';
+import { handoffEngine, type Handoff } from './handoff';
+import { sendWhatsApp } from './integrations';
+import { activeLimit, getCompany, isCompanyOpen } from './company';
+import type { ChannelType, Conversation, ConversationStatus, InternalNote, Message, User } from './types';
+
+const conversationColumns = `
+  'conv-' || c.id AS id, c.contact_id AS "contactId", coalesce(p.name,'Contato anonimizado') AS "contactName",
+  p.email AS "contactEmail", p.phone AS "contactPhone", p.consent_at AS "consentAt", p.consent_version AS "consentVersion", c.channel, c.status, c.priority,
+  c.assigned_user_id AS "assignedUserId", u.name AS "assignedUserName", c.department, c.subject, c.summary,
+  c.disposition_id AS "dispositionId",
+  c.detected_intent AS "detectedIntent", c.confidence_score::float AS "confidenceScore", 
+  c.handoff_reason AS "handoffReason", c.handoff_at AS "handoffAt", c.resolved_at AS "resolvedAt",
+  c.closed_at AS "closedAt", c.last_message_at AS "lastMessageAt", c.created_at AS "createdAt"`;
+const conversationFrom = 'FROM conversations c LEFT JOIN contacts p ON p.id=c.contact_id LEFT JOIN users u ON u.id=c.assigned_user_id';
+const messageColumns = `id, 'conv-' || conversation_id AS "conversationId", sender_type AS "senderType", 
+  sender_id AS "senderId", sender_name AS "senderName", content, sources_cited AS "sourcesCited",
+  is_internal AS "isInternal", tokens_used AS "tokensUsed", created_at AS "createdAt"`;
+
+export function conversationId(id: string) {
+  const value = id.replace(/^conv-/, '');
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) throw new HttpError(404, 'Conversa não encontrada.');
+  return value;
+}
+
+export async function getConversation(id: string, lock = false) {
+  const conversation = await one<Conversation>(`SELECT ${conversationColumns} ${conversationFrom}
+    WHERE c.id=$1 ${lock ? 'FOR UPDATE OF c' : ''}`, [conversationId(id)]);
+  if (!conversation) throw new HttpError(404, 'Conversa não encontrada.');
+  return conversation;
+}
+
+export function listConversations(status?: string, channel?: string, search = '') {
+  return rows<Conversation>(`SELECT ${conversationColumns} ${conversationFrom}
+    WHERE ($1::text IS NULL OR c.status::text=$1
+      OR ($1='OPEN' AND c.status IN ('HUMAN_ACTIVE','WAITING_FOR_CUSTOMER'))
+      OR ($1='DONE' AND c.status IN ('RESOLVED','CLOSED')))
+    AND ($2::text IS NULL OR c.channel::text=$2)
+    AND ($3='' OR strpos(lower(concat_ws(' ', p.name,p.email,p.phone,c.subject,c.summary,
+      c.detected_intent,c.handoff_reason,'conv-'||c.id)),lower($3))>0)
+    ORDER BY c.last_message_at DESC, c.id DESC`, [status, channel, search.trim().replace(/^#/, '')]);
+}
+
+export async function createConversation(data: {
+  contactName: string; contactEmail?: string; contactPhone?: string; channel: ChannelType;
+  subject?: string; consentVersion?: string; token?: string;
+}, actor?: User) {
+  return transaction(async () => {
+    const contact = await one<{ id: string }>(`INSERT INTO contacts(name,email,phone,channel,consent_at,consent_version)
+      VALUES ($1,$2,$3,$4,CASE WHEN $5::text IS NULL THEN NULL ELSE now() END,$5) RETURNING id`,
+      [data.contactName, data.contactEmail, data.contactPhone, data.channel, data.consentVersion]);
+    const record = await one<{ id: string }>(`INSERT INTO conversations(contact_id,channel,department,subject,widget_token_hash)
+      VALUES ($1,$2,'Atendimento Geral',$3,$4) RETURNING id`,
+      [contact?.id, data.channel, data.subject, data.token ? digest(data.token) : null]);
+    const conversation = await getConversation(record!.id);
+    await audit('CONVERSATION_CREATED', 'CONVERSATION', actor, conversation.id, { channel: data.channel });
+    return conversation;
+  });
+}
+
+export async function verifyWidget(id: string, token?: string) {
+  if (!token || !/^[a-f0-9]{64}$/.test(token) ||
+    !await one('SELECT 1 FROM conversations WHERE id=$1 AND widget_token_hash=$2', [conversationId(id), digest(token)]))
+    throw new HttpError(404, 'Sessão de atendimento indisponível.');
+}
+
+export function getMessages(id: string, staff: boolean) {
+  return rows<Message>(`SELECT ${messageColumns} FROM messages WHERE conversation_id=$1
+    AND ($2 OR (NOT is_internal AND (sender_type <> 'SYSTEM' OR sender_name = 'Atendimento Vitazza'))) ORDER BY created_at, id`, [conversationId(id), staff]);
+}
+
+const noteColumns = `n.id, 'conv-' || n.conversation_id AS "conversationId", n.author_id AS "authorId",
+  u.name AS "authorName", n.content, n.created_at AS "createdAt"`;
+
+export function getNotes(id: string) {
+  return rows<InternalNote>(`SELECT ${noteColumns} FROM internal_notes n JOIN users u ON u.id=n.author_id
+    WHERE n.conversation_id=$1 ORDER BY n.created_at, n.id`, [conversationId(id)]);
+}
+
+export async function addNote(id: string, author: User, content: string) {
+  return transaction(async () => {
+    await getConversation(id, true);
+    const note = await one<InternalNote>(`WITH n AS (
+      INSERT INTO internal_notes(conversation_id,author_id,content) VALUES ($1,$2,$3) RETURNING *)
+      SELECT ${noteColumns} FROM n JOIN users u ON u.id=n.author_id`, [conversationId(id), author.id, content]);
+    await audit('INTERNAL_NOTE_ADDED', 'CONVERSATION', author, id, { noteId: note?.id });
+    return note;
+  });
+}
+
+async function insertMessage(id: string, senderType: Message['senderType'], senderName: string, content: string, options?: {
+  senderId?: string; sources?: Message['sourcesCited']; tokens?: number; externalId?: string;
+}) {
+  const record = await one<Message>(`INSERT INTO messages(conversation_id,sender_type,sender_name,content,sender_id,sources_cited,tokens_used,external_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (external_id) DO NOTHING RETURNING ${messageColumns}`,
+    [conversationId(id), senderType, senderName, content, options?.senderId, JSON.stringify(options?.sources ?? []),
+      options?.tokens ?? null, options?.externalId]);
+  if (record) await query('UPDATE conversations SET last_message_at=$2 WHERE id=$1', [conversationId(id), record.createdAt]);
+  return record;
+}
+
+async function enqueueHuman(id: string, handoff: Handoff, available: boolean, actor?: User) {
+  await query(`UPDATE conversations SET status='WAITING_FOR_HUMAN', handoff_reason=$2, department=$3,
+    priority=$4, assigned_user_id=NULL, handoff_at=now(), last_message_at=now() WHERE id=$1`,
+    [conversationId(id), handoff.reason, handoff.department, handoff.priority]);
+  await audit('CONVERSATION_HANDOFF_TRIGGERED', 'CONVERSATION', actor, id, { ...handoff, withinBusinessHours: available });
+}
+
+async function handoffMessage(conversation: Conversation, handoff: Handoff, available: boolean) {
+  const messages = (await getCompany()).messages;
+  const content = available ? (messages.waiting || 'Encaminhei seu atendimento para a equipe.') :
+    (messages.out_of_hours || 'Seu atendimento entrou na fila. A equipe responderá durante o horário de atendimento.');
+  await enqueueHuman(conversation.id, handoff, available);
+  if (conversation.channel === 'WHATSAPP') {
+    try { await sendWhatsApp(conversation.contactPhone, content); }
+    catch { await audit('CHANNEL_DELIVERY_FAILED', 'CONVERSATION', undefined, conversation.id, { channel: 'WHATSAPP' }); return null; }
+  }
+  return await insertMessage(conversation.id, 'SYSTEM', 'Atendimento Vitazza', content) ?? null;
+}
+
+export async function receiveCustomer(id: string, content: string, externalId?: string) {
+  const received = await transaction(async () => {
+    const conversation = await getConversation(id, true);
+    if (['RESOLVED','CLOSED'].includes(conversation.status)) throw new HttpError(409, 'O atendimento foi encerrado.');
+    const message = await insertMessage(id, 'CUSTOMER', conversation.contactName, content, { externalId });
+    return { conversation, message };
+  });
+  const { conversation, message } = received;
+  const empty = { message, aiReply: null, handoffTriggered: false };
+  if (!message || conversation.status !== 'BOT_ACTIVE') return empty;
+
+  const config = await getAIConfig();
+  const companyHours = await isCompanyOpen();
+  const deterministic = handoffEngine.evaluate(content, config);
+  const available = withinBusinessHours(config);
+  let reply: Awaited<ReturnType<typeof geminiService.generateReply>> | undefined;
+  if (!deterministic && config.enabled && process.env.GEMINI_API_KEY) {
+    try {
+      reply = await geminiService.generateReply(content, await getMessages(id, false), config);
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      await audit('AI_PROVIDER_UNAVAILABLE', 'CONVERSATION', undefined, id, { status: error.status });
+    }
+  }
+
+  return transaction(async () => {
+    const current = await getConversation(id, true);
+    const latest = await one<{ id: string }>(`SELECT id FROM messages WHERE conversation_id=$1 AND sender_type='CUSTOMER'
+      ORDER BY created_at DESC, id DESC LIMIT 1`, [conversationId(id)]);
+    if (current.status !== 'BOT_ACTIVE' || latest?.id !== message.id) return empty;
+    if (reply) {
+      await query('UPDATE conversations SET detected_intent=$2, confidence_score=$3 WHERE id=$1',
+        [conversationId(id), reply.detectedIntent, reply.confidenceScore]);
+      await query('INSERT INTO ai_usage_records(conversation_id, model_name, total_tokens) VALUES ($1,$2,$3)',
+        [conversationId(id), reply.model, reply.tokensUsed ?? 0]);
+    }
+    const handoff = deterministic ?? reply?.handoff ??
+      (!reply ? { reason: 'AI_UNAVAILABLE' as const, department: 'Atendimento Geral', priority: 'NORMAL' as const } : undefined);
+    if (handoff) {
+      const triageIntents = { EXPLICIT_REQUEST: 'Solicitação de atendimento humano',
+        COMPLAINT_OR_DAMAGE: 'Reclamação ou avaria', WHOLESALE_NEGOTIATION: 'Negociação no atacado' };
+      if (deterministic && deterministic.reason in triageIntents) {
+        const intent = triageIntents[deterministic.reason as keyof typeof triageIntents];
+        await query('UPDATE conversations SET detected_intent=$2, confidence_score=NULL WHERE id=$1', [conversationId(id), intent]);
+      }
+      await handoffMessage(current, handoff, available && companyHours.open);
+      return { ...empty, handoffTriggered: true };
+    }
+    if (!reply) return empty;
+    if (current.channel === 'WHATSAPP') {
+      try { await sendWhatsApp(current.contactPhone, reply.replyText); }
+      catch {
+        await audit('CHANNEL_DELIVERY_FAILED', 'CONVERSATION', undefined, id, { channel: 'WHATSAPP' });
+        await enqueueHuman(id, { reason: 'OUT_OF_SCOPE', department: 'Atendimento Geral', priority: 'NORMAL' }, available);
+        return { ...empty, handoffTriggered: true };
+      }
+    }
+    const aiReply = await insertMessage(id, 'BOT', 'Assistente Virtual Vitazza', reply.replyText,
+      { sources: reply.sourcesCited, tokens: reply.tokensUsed });
+    if (reply.resolved && /\b(resolvid[oa]|resolveu|solucionad[oa])\b/i.test(content)) {
+      await query("UPDATE conversations SET status='RESOLVED', resolved_at=now(), resolved_by='AI' WHERE id=$1", [conversationId(id)]);
+      await audit('CONVERSATION_RESOLVED_BY_AI', 'CONVERSATION', undefined, id);
+    }
+    return { message, aiReply, handoffTriggered: false };
+  });
+}
+
+export async function sendAgent(id: string, actor: User, content: string) {
+  return transaction(async () => {
+    const conversation = await getConversation(id, true);
+    if (!['HUMAN_ACTIVE','WAITING_FOR_CUSTOMER'].includes(conversation.status) || conversation.assignedUserId !== actor.id)
+      throw new HttpError(409, 'Assuma o atendimento antes de responder.');
+    if (conversation.channel === 'WHATSAPP') await sendWhatsApp(conversation.contactPhone, content);
+    if (conversation.channel === 'EMAIL' || conversation.channel === 'API')
+      throw new HttpError(409, 'O canal desta conversa não tem envio configurado.');
+    const message = await insertMessage(id, 'AGENT', actor.name, content, { senderId: actor.id });
+    return { message, aiReply: null };
+  });
+}
+
+export async function changeStatus(id: string, actor: User, status: ConversationStatus, take = false, dispositionId?: string | null) {
+  return transaction(async () => {
+    const current = await getConversation(id, true);
+    if (!handoffEngine.isValidTransition(current.status, status))
+      throw new HttpError(409, 'Transição de atendimento inválida.');
+    if (current.assignedUserId && current.assignedUserId !== actor.id && actor.role === 'AGENT')
+      throw new HttpError(403, 'O atendimento já possui um responsável.');
+    if (status === 'HUMAN_ACTIVE' && !take && !current.assignedUserId) throw new HttpError(409, 'Assuma o atendimento primeiro.');
+    if (take && !await activeLimit(actor.id)) throw new HttpError(409, 'O limite de atendimentos ativos deste operador foi atingido.');
+    if ((status === 'RESOLVED' || status === 'CLOSED') && dispositionId) {
+      const disposition = await one<{ id: string }>('SELECT id FROM dispositions WHERE id=$1 AND active', [dispositionId]);
+      if (!disposition) throw new HttpError(400, 'Tabulação inválida ou inativa.');
+    }
+    if (status === 'CLOSED' || status === 'RESOLVED') {
+      const setting = await one<{ settings: Record<string, unknown> }>('SELECT settings FROM company_settings WHERE id=true');
+      if (setting?.settings?.requireDisposition === true && !dispositionId && !current.dispositionId)
+        throw new HttpError(409, 'Selecione uma tabulação antes de encerrar o atendimento.');
+    }
+    if (current.status === status && !take) return current;
+    await query(`UPDATE conversations SET status=$2::conversation_status, last_message_at=now(),
+      assigned_user_id=CASE WHEN $3 THEN $4::uuid WHEN $2::conversation_status IN ('BOT_ACTIVE','WAITING_FOR_HUMAN') THEN NULL ELSE assigned_user_id END,
+      handoff_at=CASE WHEN $2::conversation_status='WAITING_FOR_HUMAN' THEN coalesce(handoff_at,now()) ELSE handoff_at END,
+      resolved_at=CASE WHEN $2::conversation_status='RESOLVED' THEN now() WHEN $2::conversation_status IN ('BOT_ACTIVE','HUMAN_ACTIVE') THEN NULL ELSE resolved_at END,
+      closed_at=CASE WHEN $2::conversation_status='CLOSED' THEN now() ELSE NULL END,
+      disposition_id=coalesce($5::uuid, disposition_id),
+      resolved_by=CASE WHEN $2::conversation_status='RESOLVED' THEN 'HUMAN' WHEN $2::conversation_status='CLOSED' THEN coalesce(resolved_by,'HUMAN')
+        WHEN $2::conversation_status IN ('BOT_ACTIVE','HUMAN_ACTIVE') THEN NULL ELSE resolved_by END
+      WHERE id=$1`, [conversationId(id), status, take, actor.id, dispositionId || null]);
+    await audit(take ? 'CONVERSATION_TAKEN_BY_AGENT' : 'CONVERSATION_STATUS_CHANGED', 'CONVERSATION', actor, id,
+      { previousStatus: current.status, status });
+    return getConversation(id);
+  });
+}
+
+export async function transferConversation(id: string, actor: User, department: string, assignedUserId?: string | null) {
+  return transaction(async () => {
+    const current = await getConversation(id, true);
+    if (['RESOLVED','CLOSED'].includes(current.status)) throw new HttpError(409, 'Reabra o atendimento para transferi-lo.');
+    if (current.assignedUserId && current.assignedUserId !== actor.id && actor.role === 'AGENT')
+      throw new HttpError(403, 'O atendimento já possui um responsável.');
+    if (assignedUserId && !await one("SELECT 1 FROM users WHERE id=$1 AND is_active AND role<>'AUDITOR'", [assignedUserId]))
+      throw new HttpError(400, 'Atendente inválido.');
+    await query(`UPDATE conversations SET department=$2, assigned_user_id=$3,
+      status=(CASE WHEN $3::uuid IS NULL THEN 'WAITING_FOR_HUMAN' ELSE 'HUMAN_ACTIVE' END)::conversation_status,
+      handoff_at=coalesce(handoff_at,now()), last_message_at=now() WHERE id=$1`, [conversationId(id), department, assignedUserId]);
+    await audit('CONVERSATION_TRANSFERRED', 'CONVERSATION', actor, id, { department, assignedUserId });
+    return getConversation(id);
+  });
+}

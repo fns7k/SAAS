@@ -1,0 +1,105 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { readFile, readdir } from 'node:fs/promises';
+import { Pool, type PoolClient, type QueryResultRow } from 'pg';
+import type { AIConfiguration, User } from './types';
+
+const clients = new AsyncLocalStorage<PoolClient>();
+let pool: Pool | undefined;
+
+function database() {
+  if (!pool) {
+    if (!process.env.DATABASE_URL && !process.env.PGHOST) throw new Error('Configure DATABASE_URL ou as variáveis PG*.');
+    pool = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000,
+      statement_timeout: 15000, idle_in_transaction_session_timeout: 35000 });
+    pool.on('error', (error) => console.error('PostgreSQL: conexão ociosa interrompida', error.message));
+  }
+  return pool;
+}
+
+export async function query<T extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []) {
+  return (clients.getStore() ?? database()).query<T>(sql, params);
+}
+
+export async function rows<T extends QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
+  return (await query<T>(sql, params)).rows;
+}
+
+export async function one<T extends QueryResultRow>(sql: string, params: unknown[] = []): Promise<T | undefined> {
+  return (await rows<T>(sql, params))[0];
+}
+
+export async function transaction<T>(work: () => Promise<T>): Promise<T> {
+  if (clients.getStore()) return work();
+  const connection = await database().connect();
+  try {
+    await connection.query('BEGIN');
+    const result = await clients.run(connection, work);
+    await connection.query('COMMIT');
+    return result;
+  } catch (error) {
+    await connection.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+export async function initializeDatabase() {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await query('SELECT 1');
+      break;
+    } catch (error) {
+      if (attempt >= 8 || (!process.env.DATABASE_URL && !process.env.PGHOST)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+  }
+
+  await transaction(async () => {
+    await query('SELECT pg_advisory_xact_lock(20261127)');
+    await query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz DEFAULT now())');
+    const migrations = (await readdir('database/migrations')).filter(name => name.endsWith('.sql')).sort();
+    for (const name of migrations) {
+      if (await one('SELECT 1 FROM schema_migrations WHERE name=$1', [name])) continue;
+      // The previous Compose file initialized the original schema directly.
+      const existing = name === '001_initial_schema.sql' && await one("SELECT 1 WHERE to_regclass('conversations') IS NOT NULL AND to_regclass('knowledge_chunks') IS NOT NULL");
+      if (!existing) await query(await readFile(`database/migrations/${name}`, 'utf8'));
+      await query('INSERT INTO schema_migrations(name) VALUES ($1)', [name]);
+    }
+    if (process.env.SEED_VITAZZA === 'true' && !await one("SELECT 1 FROM schema_migrations WHERE name='seed/001_seed_vitazza.sql'")) {
+      await query(await readFile('database/seeds/001_seed_vitazza.sql', 'utf8'));
+      await query("INSERT INTO schema_migrations(name) VALUES ('seed/001_seed_vitazza.sql')");
+    }
+    const missingChunks = await rows<{ id: string; content: string }>(`SELECT id, content FROM knowledge_documents d
+      WHERE NOT EXISTS (SELECT 1 FROM knowledge_chunks c WHERE c.document_id=d.id)`);
+    const { indexDocument } = await import('./rag');
+    for (const document of missingChunks) await indexDocument(document.id, document.content);
+    await query('INSERT INTO ai_config(settings) VALUES ($1) ON CONFLICT DO NOTHING', [{
+      model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+      systemInstruction: 'Atenda em português do Brasil. Fundamente informações comerciais nas fontes cadastradas e encaminhe ao atendimento humano quando necessário.',
+      toneOfVoice: 'Cordial e profissional',
+      temperature: 0.2,
+      confidenceThreshold: 0.75,
+      autoHandoffOnLowConfidence: true,
+      enabled: true,
+      businessHours: { timezone: 'America/Sao_Paulo', days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00' },
+      toolsEnabled: { catalogSearch: true, knowledgeRAG: true, commercialLead: true, humanHandoff: true },
+    }]);
+  });
+}
+
+export async function closeDatabase() {
+  await pool?.end();
+  pool = undefined;
+}
+
+export async function getAIConfig() {
+  const record = await one<{ settings: Omit<AIConfiguration, 'id' | 'updatedAt'>; updated_at: Date }>('SELECT settings, updated_at FROM ai_config');
+  if (!record) throw new Error('Configuração da IA indisponível.');
+  return { ...record.settings, id: 'default', updatedAt: record.updated_at.toISOString() };
+}
+
+export async function audit(action: string, entity: string, actor?: User, resourceId?: string, details?: Record<string, unknown>) {
+  await query('INSERT INTO audit_logs(action, resource_type, user_id, user_email, resource_id, details) VALUES ($1,$2,$3,$4,$5,$6)',
+    [action, entity, actor?.id, actor?.email, resourceId, details]);
+}
