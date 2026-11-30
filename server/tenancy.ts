@@ -8,7 +8,7 @@ export const baseDomain = () => process.env.SAAS_BASE_DOMAIN?.toLowerCase().trim
 
 function platformHost(host: string) {
   const configured = process.env.APP_URL && URL.parse(process.env.APP_URL)?.hostname;
-  return host === configured || ['localhost','127.0.0.1','[::1]'].includes(host);
+  return host === configured || host === 'circledeskatendimento.vercel.app' || ['localhost','127.0.0.1','[::1]'].includes(host);
 }
 
 export function tenantResolver(req: Request, res: Response, next: NextFunction) {

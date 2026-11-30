@@ -65,7 +65,8 @@ window.addEventListener('unhandledrejection', event => {
 });
 
 const embedded = location.pathname === '/widget';
-const marketing = location.pathname === '/site';
+const marketingHost = location.hostname === 'circledeskatendimento.vercel.app';
+const marketing = location.pathname === '/site' || (marketingHost && location.pathname === '/');
 createRoot(rootElement).render(<AppErrorBoundary>{marketing ? <LandingPage /> : <TenantBrand embedded={embedded}>
   {embedded ? <WidgetSimulator embedded /> : <App />}
 </TenantBrand>}</AppErrorBoundary>);
