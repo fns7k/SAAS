@@ -1,10 +1,10 @@
 .env
 .env.*
-.git
-.vercel
-.vscode
-data
+/.git/
+/.vercel/
+/.vscode/
+/data/
 /docs/
-node_modules
-coverage
+/node_modules/
+/coverage/
 *.log
