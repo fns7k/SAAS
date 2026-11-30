@@ -13,6 +13,15 @@ export function LoginView({ busy, error, onSubmit }: {
   const { brand } = useBrand();
   const EyeIcon = visible ? EyeOff : Eye;
 
+  if (brand.slug === 'circle-desk') return <main className="cd-central-login">
+    <section className="cd-central-login-card">
+      <div className="cd-central-brand"><span>C</span><strong>Circle Desk</strong><small>by Circle Studios</small></div>
+      <div className="cd-central-copy"><p className="cd-site-kicker">Acesso à plataforma</p><h1>Entre no seu<br /><em>ambiente de trabalho.</em></h1><p>Informe o nome ou código da sua empresa para continuar.</p></div>
+      <form className="cd-central-form" onSubmit={onSubmit} aria-busy={busy}><label htmlFor="login-company">Empresa</label><input id="login-company" name="company" placeholder="ex.: vitazza" autoComplete="organization" autoFocus required /><button type="submit" disabled={busy}>{busy ? 'Localizando...' : 'Continuar'} <ArrowRight size={17}/></button>{error && <p className="vz-feedback" role="alert">{error}</p>}</form>
+      <p className="cd-central-help">Sua empresa ainda não está no Circle Desk? <a href="/site#planos">Conheça a plataforma</a></p>
+    </section><aside className="cd-central-visual"><span className="cd-central-orbit orbit-one"/><span className="cd-central-orbit orbit-two"/><div><span className="cd-mark">C</span><strong>Circle Desk</strong><p>Uma central para toda a sua operação.</p></div></aside>
+  </main>;
+
   return <main className="vz-login">
     <section className="vz-login-content">
       <Brand showSubtitle={false} />
