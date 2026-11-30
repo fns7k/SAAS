@@ -5,7 +5,9 @@
   justify-items: center;
   padding: 24px;
   color: #111b30;
-  background: radial-gradient(ellipse at 50% 18%, #e9f1ff, transparent 62%), #f8fafc;
+  background:
+    radial-gradient(ellipse at 50% 38%, #edf3ff, transparent 64%),
+    #f9fafc;
   font-family: 'Inter Variable', system-ui, sans-serif;
 }
 
@@ -13,22 +15,24 @@
   grid-row: 2;
   width: min(100%, 450px);
   padding: clamp(24px, 6vw, 42px);
-  border: 1px solid #dbe5f3;
-  border-radius: 22px;
+  border: 1px solid #e0e7f1;
+  border-radius: 26px;
   background: white;
-  box-shadow: 0 24px 70px -32px #20468050;
+  box-shadow: 0 3px 8px #18345b06, 0 24px 56px -28px #18345b36;
 }
 
-.cd-workspace-brand { display: flex; align-items: center; gap: 10px; font-weight: 750; }
-.cd-workspace-login h1 { margin: 24px 0 8px; font-size: clamp(25px, 5vw, 32px); font-weight: 750; letter-spacing: -.045em; }
+.cd-workspace-brand { display: flex; align-items: center; gap: 11px; font-weight: 700; letter-spacing: -.025em; }
+.cd-workspace-login h1 { margin: 26px 0 10px; font-size: clamp(25px, 6vw, 32px); font-weight: 720; line-height: 1.15; letter-spacing: -.045em; }
 .cd-workspace-login p { color: #475569; font-size: 14px; line-height: 1.6; }
-.cd-workspace-login form { display: grid; gap: 8px; margin: 24px 0; }
+.cd-workspace-login form { display: grid; gap: 9px; margin: 26px 0 22px; }
 .cd-workspace-login label { font-size: 14px; font-weight: 650; }
 .cd-workspace-login input, .cd-workspace-login button { min-height: 48px; border-radius: 10px; }
-.cd-workspace-login input { width: 100%; padding: 0 13px; border: 1px solid #bac9dc; background: #f8fafc; }
+.cd-workspace-login input { width: 100%; padding: 0 14px; border: 1px solid #c8d3e3; background: #fbfcff; }
+.cd-workspace-login input:focus { border-color: #2563eb; background: white; }
 .cd-workspace-login button { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; color: white; background: #1d4ed8; font-weight: 650; }
 .cd-workspace-login button:hover:enabled { background: #1e40af; }
 .cd-workspace-login button:disabled { opacity: .72; }
-.cd-workspace-login a { color: #1d4ed8; font-size: 14px; text-underline-offset: 3px; text-decoration: underline; }
+.cd-workspace-login a { color: #1d4ed8; font-size: 13px; font-weight: 600; text-underline-offset: 4px; }
+.cd-workspace-login a:hover { text-decoration: underline; }
 .cd-workspace-login :focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
 .cd-workspace-login footer { grid-row: 3; align-self: start; margin-top: 22px; color: #475569; font-size: 12px; }
