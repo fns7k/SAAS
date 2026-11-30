@@ -50,7 +50,7 @@ apiRouter.get('/public/plans', route(async (_req, res) => withoutTenant(async ()
   const plans = await rows(`SELECT id,slug,name,monthly_price_cents AS "monthlyPriceCents",monthly_ai_credits AS "monthlyAICredits",
     max_agents AS "maxAgents",max_departments AS "maxDepartments",site_chat AS "siteChat",gemini_ai AS "geminiAI",
     whatsapp_meta AS "whatsappMeta",order_management AS "orderManagement",advanced_reports AS "advancedReports",
-    custom_domain AS "customDomain",internal_departments AS "internalDepartments" FROM plans WHERE active ORDER BY monthly_price_cents`);
+     custom_domain AS "customDomain",internal_departments AS "internalDepartments" FROM plans WHERE active AND slug <> 'vitazza-inicial' ORDER BY monthly_price_cents`);
   res.json(plans);
 })));
 apiRouter.get('/public/tenants/:slug/access', route(async (req, res) => withoutTenant(async () => {

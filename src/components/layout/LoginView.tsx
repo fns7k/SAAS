@@ -15,7 +15,7 @@ export function LoginView({ busy, error, onSubmit }: {
 
   return <main className="vz-login">
     <section className="vz-login-content">
-      <Brand />
+      <Brand showSubtitle={false} />
       <form className="vz-login-form" onSubmit={onSubmit} aria-busy={busy}>
         <div>
           <h1>Acesse sua conta</h1>
@@ -54,6 +54,6 @@ export function LoginView({ busy, error, onSubmit }: {
         <strong>Centro de mesa Folhas</strong>
         <span><MapPin size={14} aria-hidden="true" /> Mogi das Cruzes, SP</span>
       </figcaption>
-    </figure> : <div className="vz-login-visual vz-tenant-login-brand"><Brand inverse /></div>}
+    </figure> : <div className="vz-login-visual vz-tenant-login-brand"><Brand inverse showSubtitle={false} /></div>}
   </main>;
 }
