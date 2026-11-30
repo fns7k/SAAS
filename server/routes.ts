@@ -53,6 +53,15 @@ apiRouter.get('/public/plans', route(async (_req, res) => withoutTenant(async ()
     custom_domain AS "customDomain",internal_departments AS "internalDepartments" FROM plans WHERE active ORDER BY monthly_price_cents`);
   res.json(plans);
 })));
+apiRouter.get('/public/tenants/:slug/access', route(async (req, res) => withoutTenant(async () => {
+  const slug = String(req.params.slug).toLowerCase().trim();
+  const tenant = await one<{slug:string; displayName:string; subdomain:string|null; customDomain:string|null; customDomainVerified:boolean}>(
+    `SELECT t.slug,t.display_name AS "displayName",s.host AS subdomain,c.host AS "customDomain",(c.verified_at IS NOT NULL) AS "customDomainVerified"
+     FROM tenants t LEFT JOIN tenant_domains s ON s.tenant_id=t.id AND s.kind='SUBDOMAIN'
+     LEFT JOIN tenant_domains c ON c.tenant_id=t.id AND c.kind='CUSTOM' WHERE t.active AND t.slug=$1`, [slug]);
+  if (!tenant) throw new HttpError(404, 'Empresa não encontrada.');
+  res.json({ slug:tenant.slug, displayName:tenant.displayName, host:tenant.customDomainVerified && tenant.customDomain ? tenant.customDomain : tenant.subdomain });
+})));
 apiRouter.post('/public/leads', route(async (req, res) => withoutTenant(async () => {
   const data = json(z.object({ name: trim(160), company: trim(160), whatsapp: trim(40), email, planSlug: z.string().max(80).optional(), message: z.string().max(4000).default('') }), req);
   const lead = await one(`INSERT INTO commercial_leads(name,company,whatsapp,email,plan_slug,message) VALUES($1,$2,$3,$4,$5,$6)

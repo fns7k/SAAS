@@ -91,7 +91,17 @@ export default function App() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setBusy(true); setError('');
-    try { setUser((await api.login(String(form.get('email')), String(form.get('password')))).user); }
+    try {
+      const company = String(form.get('company') || '').trim().toLowerCase();
+      if (location.pathname === '/login' && company) {
+        const response = await fetch('/api/v1/public/tenants/' + encodeURIComponent(company) + '/access');
+        const data = await response.json();
+        if (!response.ok || !data.host) throw new Error(data.error || 'Não foi possível localizar essa empresa.');
+        const target = data.host.includes('.') ? data.host : data.host + (location.port ? ':' + location.port : '');
+        if (target !== location.host) { location.assign(location.protocol + '//' + target + '/login'); return; }
+      }
+      setUser((await api.login(String(form.get('email')), String(form.get('password')))).user);
+    }
     catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   }

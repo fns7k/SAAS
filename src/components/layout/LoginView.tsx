@@ -19,8 +19,9 @@ export function LoginView({ busy, error, onSubmit }: {
       <form className="vz-login-form" onSubmit={onSubmit} aria-busy={busy}>
         <div>
           <h1>Acesse sua conta</h1>
-          <p>Entre com seu e-mail e senha da equipe.</p>
+          <p>{location.pathname === '/login' ? 'Informe sua empresa para entrar no ambiente correto.' : 'Entre com seu e-mail e senha da equipe.'}</p>
         </div>
+        {location.pathname === '/login' && <><label htmlFor="login-company">Empresa</label><div className="vz-login-field"><input id="login-company" name="company" placeholder="ex.: vitazza" autoComplete="organization" required /></div></>}
         <label htmlFor="login-email">E-mail</label>
         <div className="vz-login-field">
           <Mail size={18} aria-hidden="true" />
