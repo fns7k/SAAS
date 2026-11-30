@@ -46,6 +46,25 @@ function widgetCookieOptions() {
 }
 const json = <T>(schema: z.ZodType<T>, req: Request) => schema.parse(req.body ?? {});
 
+apiRouter.get('/public/plans', route(async (_req, res) => withoutTenant(async () => {
+  const plans = await rows(`SELECT id,slug,name,monthly_price_cents AS "monthlyPriceCents",monthly_ai_credits AS "monthlyAICredits",
+    max_agents AS "maxAgents",max_departments AS "maxDepartments",site_chat AS "siteChat",gemini_ai AS "geminiAI",
+    whatsapp_meta AS "whatsappMeta",order_management AS "orderManagement",advanced_reports AS "advancedReports",
+    custom_domain AS "customDomain",internal_departments AS "internalDepartments" FROM plans WHERE active ORDER BY monthly_price_cents`);
+  res.json(plans);
+})));
+apiRouter.post('/public/leads', route(async (req, res) => withoutTenant(async () => {
+  const data = json(z.object({ name: trim(160), company: trim(160), whatsapp: trim(40), email, planSlug: z.string().max(80).optional(), message: z.string().max(4000).default('') }), req);
+  const lead = await one(`INSERT INTO commercial_leads(name,company,whatsapp,email,plan_slug,message) VALUES($1,$2,$3,$4,$5,$6)
+    RETURNING id,name,company,created_at AS "createdAt"`, [data.name,data.company,data.whatsapp,data.email,data.planSlug || null,data.message]);
+  res.status(201).json({ success: true, lead });
+})));
+apiRouter.get('/master/commercial-leads', route(async (req, res) => {
+  const actor = await requireStaff(req);
+  if (!await isPlatformAdministrator(actor.id, 'platform.tenants.manage')) throw new HttpError(403, 'Acesso restrito.');
+  return withoutTenant(async () => res.json(await rows(`SELECT id,name,company,whatsapp,email,plan_slug AS "planSlug",message,status,created_at AS "createdAt" FROM commercial_leads ORDER BY created_at DESC LIMIT 500`)));
+}));
+
 apiRouter.use((req, _res, next) => {
   let pathname: string;
   try { pathname = decodeURIComponent(req.path); }
