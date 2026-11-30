@@ -82,7 +82,7 @@ export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, on
   return (
     <aside className="vz-sidebar">
       <div className="vz-sidebar-brand">
-        <Brand inverse />
+        <Brand inverse showSubtitle={false} />
         {onClose && <button type="button" className="vz-icon-button" aria-label="Fechar menu" onClick={onClose}><X size={19} /></button>}
       </div>
       <nav className="vz-nav" aria-label="Módulos da plataforma">
