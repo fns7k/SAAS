@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { HttpError } from './auth';
 import { one, rows } from './db';
+import { getBranding, getPlan, legacyEnv } from './tenancy';
 
 export const channels = ['widget', 'whatsapp', 'webhook', 'crm', 'erp'] as const;
 export type IntegrationChannel = typeof channels[number];
@@ -9,44 +10,66 @@ const names: Record<IntegrationChannel, string> = {
   widget: 'Widget Web', whatsapp: 'WhatsApp Business', webhook: 'Webhook', crm: 'CRM', erp: 'ERP',
 };
 
-function whatsappUrl(path = '') {
-  const { WHATSAPP_API_VERSION: version, WHATSAPP_PHONE_NUMBER_ID: id } = process.env;
+export interface MetaSettings {
+  version?: string; phoneId?: string; businessId?: string; accessToken?: string; appSecret?: string; verifyToken?: string;
+}
+
+export async function metaSettings(): Promise<MetaSettings> {
+  const row = await one<{config: MetaSettings}>("SELECT config FROM channel_connections WHERE channel='whatsapp'");
+  if (row?.config?.phoneId) return row.config;
+  return {
+    version: legacyEnv('WHATSAPP_API_VERSION'), phoneId: legacyEnv('WHATSAPP_PHONE_NUMBER_ID'),
+    businessId: legacyEnv('WHATSAPP_BUSINESS_ACCOUNT_ID'), accessToken: legacyEnv('WHATSAPP_ACCESS_TOKEN'),
+    appSecret: legacyEnv('WHATSAPP_APP_SECRET'), verifyToken: legacyEnv('WHATSAPP_WEBHOOK_VERIFY_TOKEN'),
+  };
+}
+
+function whatsappUrl({ version, phoneId: id }: MetaSettings, path = '') {
   return version && /^v\d+\.\d+$/.test(version) && id && /^\d+$/.test(id)
     ? `https://graph.facebook.com/${version}/${id}${path}` : undefined;
 }
 
-function connection(channel: IntegrationChannel) {
-  if (channel === 'widget') return { url: process.env.APP_URL, token: undefined };
-  if (channel === 'whatsapp') return { url: whatsappUrl(), token: process.env.WHATSAPP_ACCESS_TOKEN };
-  return { url: process.env[channel.toUpperCase() + '_HEALTH_URL'], token: process.env[channel.toUpperCase() + '_TOKEN'] };
+async function connection(channel: IntegrationChannel, origin?: string) {
+  if (channel === 'widget') return { url: origin || process.env.APP_URL, token: undefined };
+  if (channel === 'whatsapp') {
+    const meta = await metaSettings();
+    return { url: whatsappUrl(meta), token: meta.accessToken };
+  }
+  return { url: legacyEnv(channel.toUpperCase() + '_HEALTH_URL'), token: legacyEnv(channel.toUpperCase() + '_TOKEN') };
 }
 
 export async function channelEnabled(channel: IntegrationChannel) {
+  if (channel === 'whatsapp' && !(await getPlan())?.whatsappMeta) return false;
+  if (channel === 'widget' && !(await getPlan())?.siteChat) return false;
   const entry = await one<{ enabled: boolean }>('SELECT enabled FROM channel_settings WHERE channel=$1', [channel]);
   return entry?.enabled ?? ['widget','whatsapp'].includes(channel);
 }
 
 type Settings = { channel: IntegrationChannel; enabled: boolean; testedAt: string | null; testOk: boolean | null };
 
-export async function listIntegrations() {
+export async function listIntegrations(origin?: string) {
   const settings = await rows<Settings>('SELECT channel, enabled, tested_at AS "testedAt", test_ok AS "testOk" FROM channel_settings');
-  return channels.map(channel => {
+  const [plan, brand, meta] = await Promise.all([getPlan(), getBranding(), metaSettings()]);
+  const appUrl = origin || process.env.APP_URL;
+  return Promise.all(channels.map(async channel => {
     const state = settings.find(item => item.channel === channel);
-    const { APP_URL } = process.env;
-    const configured = channel === 'widget' ? Boolean(APP_URL) : channel === 'whatsapp' ?
-      Boolean(whatsappUrl() && process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN) :
-      Boolean(connection(channel).url);
-    return { channel, name: names[channel], enabled: state?.enabled ?? ['widget','whatsapp'].includes(channel),
+    const available = channel === 'widget' ? Boolean(plan?.siteChat) : channel === 'whatsapp' ? Boolean(plan?.whatsappMeta) : true;
+    const configured = channel === 'widget' ? Boolean(appUrl) : channel === 'whatsapp' ?
+      Boolean(whatsappUrl(meta) && meta.accessToken && meta.appSecret && meta.verifyToken) :
+      Boolean((await connection(channel)).url);
+    return { channel, name: names[channel], available, enabled: available && (state?.enabled ?? ['widget','whatsapp'].includes(channel)),
       configured, testedAt: state?.testedAt, testOk: state?.testOk,
-      embedSnippet: channel === 'widget' && APP_URL ? '<script src="' + new URL('/widget.js', APP_URL).href.replace(/"/g, '&quot;') + '" defer></script>' : undefined };
-  });
+      embedSnippet: channel === 'widget' && available && appUrl ? '<script src="' + new URL('/widget.js', appUrl).href +
+        '" data-tenant="' + brand.slug + '" defer></script>' : undefined };
+  }));
 }
 
-export async function testConnection(channel: IntegrationChannel) {
-  const { url, token } = connection(channel);
+export async function testConnection(channel: IntegrationChannel, origin?: string) {
+  const { url, token } = await connection(channel,origin);
   if (!url || (channel === 'whatsapp' && !token)) throw new HttpError(409, 'Configure o canal nas variáveis de ambiente.');
   const endpoint = new URL(channel === 'widget' ? '/api/v1/health' : url, url);
-  if (endpoint.protocol !== 'https:' && !(channel === 'widget' && endpoint.hostname === 'localhost'))
+  if (endpoint.protocol !== 'https:' && !(channel === 'widget' && (
+    ['localhost','127.0.0.1','[::1]'].includes(endpoint.hostname) || endpoint.hostname.endsWith('.localhost'))))
     throw new HttpError(409, 'Configure uma URL HTTPS.');
   try {
     const response = await fetch(endpoint, { headers: token ? { Authorization: 'Bearer ' + token } : {},
@@ -58,16 +81,16 @@ export async function testConnection(channel: IntegrationChannel) {
   }
 }
 
-export function verifyMetaSignature(body: Buffer | undefined, header?: string) {
-  const secret = process.env.WHATSAPP_APP_SECRET;
+export function verifyMetaSignature(secret: string | undefined, body: Buffer | undefined, header?: string) {
   if (!secret || !body || !header || !/^sha256=[a-f0-9]{64}$/.test(header)) return false;
   const expected = createHmac('sha256', secret).update(body).digest();
   return timingSafeEqual(expected, Buffer.from(header.slice(7), 'hex'));
 }
 
 export async function sendWhatsApp(phone: string | undefined, content: string) {
-  const url = whatsappUrl('/messages');
-  const token = process.env.WHATSAPP_ACCESS_TOKEN;
+  const meta = await metaSettings();
+  const url = whatsappUrl(meta,'/messages');
+  const token = meta.accessToken;
   if (!phone || !url || !token || !await channelEnabled('whatsapp')) throw new HttpError(503, 'Envio WhatsApp indisponível.');
   try {
     const response = await fetch(url, {
@@ -83,8 +106,8 @@ export async function sendWhatsApp(phone: string | undefined, content: string) {
 }
 
 export async function requestPhoneCall(phone: string, direction: 'INBOUND' | 'OUTBOUND') {
-  const endpoint = process.env.PHONE_PROVIDER_URL;
-  const token = process.env.PHONE_PROVIDER_TOKEN;
+  const endpoint = legacyEnv('PHONE_PROVIDER_URL');
+  const token = legacyEnv('PHONE_PROVIDER_TOKEN');
   if (!endpoint) throw new HttpError(503, 'Provedor telefônico não configurado.');
   const url = new URL(endpoint);
   if (url.protocol !== 'https:') throw new HttpError(409, 'O endpoint telefônico precisa usar HTTPS.');
@@ -99,7 +122,7 @@ export async function requestPhoneCall(phone: string, direction: 'INBOUND' | 'OU
 }
 
 export async function listMetaTemplates() {
-  const version=process.env.WHATSAPP_API_VERSION, waba=process.env.WHATSAPP_BUSINESS_ACCOUNT_ID, token=process.env.WHATSAPP_ACCESS_TOKEN;
+  const {version,businessId:waba,accessToken:token}=await metaSettings();
   if(!version||!/^v\d+\.\d+$/.test(version)||!waba||!/^\d+$/.test(waba)||!token)throw new HttpError(503,'Configure WABA ID e credenciais Meta.');
   const url=new URL(`https://graph.facebook.com/${version}/${waba}/message_templates`); url.searchParams.set('fields','name,language,category,status,components'); url.searchParams.set('limit','100');
   const response=await fetch(url,{headers:{Authorization:`Bearer ${token}`},redirect:'error',signal:AbortSignal.timeout(10000)});
@@ -108,7 +131,7 @@ export async function listMetaTemplates() {
 }
 
 export async function sendWhatsAppTemplate(phone:string, name:string, language:string, contactName:string) {
-  const url=whatsappUrl('/messages'), token=process.env.WHATSAPP_ACCESS_TOKEN;
+  const meta=await metaSettings(), url=whatsappUrl(meta,'/messages'), token=meta.accessToken;
   if(!phone||!url||!token||!await channelEnabled('whatsapp'))throw new HttpError(503,'Envio WhatsApp indisponível.');
   const response=await fetch(url,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'template',template:{name,language:{code:language},components:[{type:'body',parameters:[{type:'text',text:contactName}]}]}}),redirect:'error',signal:AbortSignal.timeout(10000)});
   if(!response.ok){await response.body?.cancel();throw new HttpError(502,'A Meta não confirmou o template WhatsApp.');}

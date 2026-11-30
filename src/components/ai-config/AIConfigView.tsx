@@ -8,11 +8,79 @@ import {
   Play,
   Zap,
 } from 'lucide-react';
-import { api, type AIReply } from '../../api/client';
+import { api, type AICreditBalance, type AIReply } from '../../api/client';
 import { AIConfiguration } from '../../types';
 import { ModuleState } from '../layout/ModuleState';
 
-export const AIConfigView: React.FC = () => {
+const formatCreditNumber = new Intl.NumberFormat('pt-BR');
+
+function AICreditSettings({ refreshKey }: { refreshKey: number }) {
+  const [balance, setBalance] = useState<AICreditBalance | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function refresh() {
+      try {
+        const next = await api.getAICredits();
+        if (active) { setBalance(next); setError(''); }
+      } catch (failure) {
+        if (active) setError(failure instanceof Error ? failure.message : 'Não foi possível carregar os créditos.');
+      }
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [refreshKey]);
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draft?.trim() || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      setBalance(await api.saveAICreditFallback(draft));
+      setDraft(null);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Não foi possível salvar a mensagem.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="vz-module-card space-y-3" aria-labelledby="ai-credits-heading">
+      <h2 className="vz-module-title" id="ai-credits-heading">Créditos de Atendimento IA</h2>
+      {error && <p role="alert" className="vz-feedback">{error}</p>}
+      {!balance && !error && <p role="status">Carregando saldo…</p>}
+      {balance && <>
+        <p>{formatCreditNumber.format(balance.monthlyUsed)} de {formatCreditNumber.format(balance.monthlyAllowance)} créditos mensais usados
+          {balance.monthlyAllowance > 0 && ` (${formatCreditNumber.format(Math.round(100 * balance.monthlyUsed / balance.monthlyAllowance))}%)`}
+        </p>
+        {balance.monthlyAllowance > 0 && <progress className="w-full" aria-label="Créditos mensais usados"
+          max={balance.monthlyAllowance} value={Math.min(balance.monthlyUsed, balance.monthlyAllowance)} />}
+        <p>{formatCreditNumber.format(balance.extraRemaining)} créditos extras disponíveis</p>
+        {balance.enabled && balance.estimatedConversations !== null && balance.available > 0 &&
+          <p>Saldo estimado para {formatCreditNumber.format(balance.estimatedConversations)} atendimentos, com base no histórico.</p>}
+        {balance.exhausted && <p role="status" className="vz-feedback">Créditos esgotados. Os novos casos que precisarem de IA seguem para a Central Humana.</p>}
+        {!balance.enabled && <p>A IA está indisponível no plano atual.</p>}
+        <form onSubmit={save} className="space-y-2">
+          <label className="block" htmlFor="ai-credits-fallback">Mensagem ao encaminhar por falta de créditos</label>
+          <textarea id="ai-credits-fallback" className="vz-form-field w-full p-2" rows={2}
+            required maxLength={500} disabled={saving} value={draft ?? balance.fallbackMessage}
+            onChange={event => setDraft(event.target.value)} />
+          <button className="rounded-lg border px-3 py-2" type="submit" disabled={saving || !draft?.trim()}>
+            {saving ? 'Salvando…' : 'Salvar mensagem'}
+          </button>
+        </form>
+      </>}
+    </section>
+  );
+}
+
+export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManageCredits }) => {
   const [config, setConfig] = useState<AIConfiguration | null>(null);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -22,6 +90,7 @@ export const AIConfigView: React.FC = () => {
   const [error, setError] = useState('');
   const [simResult, setSimResult] = useState<AIReply | null>(null);
   const [isSimulating, setIsSimulating] = useState(false);
+  const [creditRefresh, setCreditRefresh] = useState(0);
 
   useEffect(() => {
     api.getAIConfig().then(setConfig).catch(err => setError(err.message));
@@ -57,6 +126,7 @@ export const AIConfigView: React.FC = () => {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsSimulating(false);
+      setCreditRefresh(previous => previous + 1);
     }
   };
 
@@ -67,6 +137,7 @@ export const AIConfigView: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      {canManageCredits && <AICreditSettings refreshKey={creditRefresh} />}
       {error && <p role="alert" className="vz-feedback">{error}</p>}
       {savedSuccess && (
           <div role="status" className="px-3 py-2 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-sm font-semibold flex items-center gap-1.5">
@@ -306,7 +377,7 @@ export const AIConfigView: React.FC = () => {
                   Intenção: {simResult.detectedIntent}
                 </span>
                 <span className="text-slate-500">
-                  Tokens {simResult.tokensUsed ?? '—'}
+                  Créditos usados {simResult.creditsUsed ?? '—'}
                 </span>
               </div>
 

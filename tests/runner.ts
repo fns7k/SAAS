@@ -1,13 +1,15 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readdir } from 'node:fs/promises';
-import type { Server } from 'node:http';
+import { createServer as createHttpServer, request as httpRequest, type Server } from 'node:http';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { createApp } from '../server';
+import vercelDispatch from '../api/dispatch';
 import { provisionAdmin } from '../server/auth';
-import { closeDatabase, initializeDatabase, query } from '../server/db';
+import { AICreditsExhausted, chargeAIRequest } from '../server/ai-credits';
+import { closeDatabase, initializeDatabase, query, withTenant } from '../server/db';
 import type { AIConfiguration, Conversation, Delivery, KnowledgeDocument, Product, ReportMetrics, User, WidgetCase } from '../server/types';
 import { DRIVE_COLLOR_IMAGE_BY_SKU, DRIVE_IMAGE_BY_MODEL, resolveProductImageUrl } from '../src/data/driveProductImages';
 import { folderProductGroups } from '../src/data/folderProductGroups';
@@ -34,13 +36,16 @@ async function run() {
   console.log('✓ Acervo com 79 fotos locais, 267 variantes e 49 modelos e resolução exata por SKU');
 
   const pglite = external ? undefined : await PGlite.create();
-  const socket = pglite && new PGLiteSocketServer({ db: pglite, host: '127.0.0.1', port: 0 });
+  const socket = pglite && new PGLiteSocketServer({ db: pglite, host: '127.0.0.1', port: 0, maxConnections: 10 });
   let server: Server | undefined;
+  let vercelServer: Server | undefined;
   try {
     if (socket) await socket.start();
     process.env.DATABASE_URL = external ?? 'postgresql://postgres:postgres@' + socket!.getServerConn() + '/postgres';
     process.env.SEED_VITAZZA = 'false';
     process.env.COOKIE_SECURE = 'false';
+    process.env.SESSION_SECRET = randomBytes(32).toString('hex');
+    process.env.SAAS_BASE_DOMAIN = 'localhost';
     process.env.ADMIN_EMAIL = 'admin@example.test';
     process.env.ADMIN_NAME = 'Equipe de teste';
     process.env.ADMIN_PASSWORD = 'senha-local-testes-2026';
@@ -59,17 +64,41 @@ async function run() {
     let cookie: string | undefined;
     let widgetToken: string | undefined;
 
+    async function fetchWithHost(url:string, method:string, headers:Headers, body?:string) {
+      return new Promise<Response>((resolve,reject) => {
+        const request = httpRequest(url,{method,headers:Object.fromEntries(headers)}, response => {
+          response.setEncoding('utf8');
+          let text = '';
+          response.on('data', chunk => { text += chunk; });
+          response.once('error',reject);
+          response.once('end',() => {
+            const headers = new Headers();
+            for (const [name,value] of Object.entries(response.headers)) {
+              for (const part of Array.isArray(value) ? value : value ? [value] : []) headers.append(name,part);
+            }
+            resolve(new Response(text || null,{status:response.statusCode,headers}));
+          });
+        });
+        request.once('error',reject);
+        request.end(body);
+      });
+    }
+
     async function call<T = unknown>(path: string, expected: number, options: {
-      method?: string; body?: unknown; role?: 'staff'|'widget'; cookieOverride?: string;
+      method?: string; body?: unknown; role?: 'staff'|'widget'; cookieOverride?: string; host?: string;
+      rawCookie?:string; authorization?:string;
     } = {}) {
       const headers = new Headers();
+      if (options.host) headers.set('Host', options.host);
+      if (options.rawCookie) headers.set('Cookie', options.rawCookie);
+      if (options.authorization) headers.set('Authorization', options.authorization);
       if (options.body !== undefined) headers.set('Content-Type', 'application/json');
       if (options.role === 'staff' && (options.cookieOverride ?? cookie)) headers.set('Cookie', (options.cookieOverride ?? cookie)!);
       if (options.role === 'widget' && widgetToken) headers.set('X-Widget-Token', widgetToken);
-      const response = await fetch(root + path, {
-        method: options.method ?? (options.body === undefined ? 'GET' : 'POST'), headers,
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      });
+      const method = options.method ?? (options.body === undefined ? 'GET' : 'POST');
+      const body = options.body === undefined ? undefined : JSON.stringify(options.body);
+      const response = options.host ? await fetchWithHost(root+path,method,headers,body)
+        : await fetch(root+path,{method,headers,body});
       const raw = await response.text();
       assert.equal(response.status, expected, path + ' ' + raw);
       return { data: (raw && response.headers.get('content-type')?.includes('json') ? JSON.parse(raw) : raw) as T, response };
@@ -125,7 +154,7 @@ async function run() {
     await call('/company',403,{ ...staff, cookieOverride: agentCookie, method:'PUT', body:{ displayName:'Não autorizado' } });
     await call('/billing',403,{ ...staff, cookieOverride: agentCookie });
     const billing = (await call<{ account: { planName: string }; invoices: unknown[] }>('/billing',200,staff)).data;
-    assert.equal(billing.account.planName,'Essencial');
+    assert.equal(billing.account.planName,'Vitazza inicial');
     const invoice = (await call<{ id: string }>('/billing/invoices',201,{ ...staff, body:{ reference:'FAT-TESTE-001', amount:199.9, dueDate:'2026-12-10', status:'OPEN' } })).data;
     assert.ok(invoice.id);
     await call('/billing/invoices/'+invoice.id,200,{ ...staff, method:'PUT', body:{ reference:'FAT-TESTE-001', amount:199.9, dueDate:'2026-12-10', status:'PAID' } });
@@ -136,14 +165,6 @@ async function run() {
     assert.ok(holiday.id);
     const unit = (await call<{ id: string }>('/company/units',201,{ ...staff, body:{ chatbotName:'Vitazza Mogi', internalName:'Mogi', address:{ city:'Mogi das Cruzes' }, departmentId:department.id } })).data;
     assert.ok(unit.id);
-    await call('/company/departments/'+department.id,200,{ ...staff, method:'PUT', body:{ name:'Pos-venda Vitazza', color:'#14532d', settings:{ visibleInMenu:true, onlineOnly:true } } });
-    assert.ok((await call<Array<{id:string;name:string}>>('/company/departments',200,staff)).data.some(item=>item.id===department.id&&item.name==='Pos-venda Vitazza'));
-    await call('/company/units',400,{ ...staff, body:{ chatbotName:'Invalida', internalName:'Invalida', latitude:100 } });
-    await call('/company/units/'+unit.id,200,{ ...staff, method:'PUT', body:{ chatbotName:'Vitazza Mogi', internalName:'Mogi das Cruzes', address:{ city:'Mogi das Cruzes',state:'SP' }, latitude:-23.52, longitude:-46.18, departmentId:department.id, active:true } });
-    assert.ok((await call<Array<{id:string;internalName:string}>>('/company/units',200,staff)).data.some(item=>item.id===unit.id&&item.internalName==='Mogi das Cruzes'));
-    await call('/company/units/'+unit.id,200,{ ...staff, method:'DELETE' });
-    await call('/company/holidays/'+holiday.id,200,{ ...staff, method:'DELETE' });
-    await call('/company/departments/'+department.id,200,{ ...staff, method:'DELETE' });
     await call('/company/departments/'+department.id,200,{ ...staff, method:'PUT', body:{ name:'Pos-venda Vitazza', color:'#14532d', settings:{ visibleInMenu:true, onlineOnly:true } } });
     assert.ok((await call<Array<{id:string;name:string}>>('/company/departments',200,staff)).data.some(item=>item.id===department.id&&item.name==='Pos-venda Vitazza'));
     await call('/company/units',400,{ ...staff, body:{ chatbotName:'Invalida', internalName:'Invalida', latitude:100 } });
@@ -326,10 +347,198 @@ async function run() {
     await call('/knowledge/' + seed[0].id,200,{ ...staff, method: 'DELETE' });
     await initializeDatabase();
     assert.ok((await call<KnowledgeDocument[]>('/knowledge',200,staff)).data.length >= 1);
+
+    const tenantId = '00000000-0000-4000-8000-000000000001';
+    const grantPath = '/master/tenants/' + tenantId + '/ai-credit-grants';
+    const grantBody = { credits: 2, reference: 'pedido-teste' };
+    await call(grantPath,403,{ ...staff, body: grantBody });
+    await query('INSERT INTO platform_administrators(user_id) VALUES ($1)', [admin.id]);
+    const tenantAdmin = {name:'Admin próprio',role:'ADMIN',department:'Atendimento Geral',
+      email:'tenant-admin@example.test',password:'senha-teste-admin-2026'};
+    await call('/auth/users',201,{...staff,body:tenantAdmin});
+    const tenantAdminLogin = await call('/auth/login',200,{body:tenantAdmin});
+    const tenantAdminCookie = tenantAdminLogin.response.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(tenantAdminCookie);
+    await call('/auth/users/'+admin.id,403,{...staff,cookieOverride:tenantAdminCookie,method:'PUT',
+      body:{...tenantAdmin,email:admin.email,active:true}});
+    await call(grantPath,200,{ ...staff, body: grantBody });
+    await call(grantPath,200,{ ...staff, body: grantBody });
+    await call(grantPath,409,{ ...staff, body: { ...grantBody, credits: 3 } });
+    const currentMonthUsage = await query<{ used: number }>(`SELECT coalesce(sum(monthly_credits),0)::int AS used
+      FROM ai_usage_logs WHERE tenant_id=$1 AND period_start=date_trunc('month', now() AT TIME ZONE 'UTC')::date`, [tenantId]);
+    await query('UPDATE tenant_subscriptions SET ai_credit_override=$2 WHERE tenant_id=$1',
+      [tenantId, currentMonthUsage.rows[0].used + 1]);
+    let providerCalls = 0;
+    const consume = (totalTokenCount: number) => chargeAIRequest({ tenantId, requestId: randomUUID(), model: 'gemini-test' },
+      async () => {
+        providerCalls++;
+        return { usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 200, totalTokenCount } };
+      });
+    await consume(1001);
+    const balances = await Promise.allSettled([consume(1001), consume(1001)]);
+    assert.equal(providerCalls, 2);
+    const refused = balances.find(result => result.status === 'rejected');
+    assert.ok(refused?.reason instanceof AICreditsExhausted, String(refused?.reason));
+    const ledger = await query(`SELECT prompt_tokens,completion_tokens,monthly_credits,extra_credits,overage_credits
+      FROM ai_usage_logs WHERE tenant_id=$1 AND model_name='gemini-test' ORDER BY monthly_credits DESC`, [tenantId]);
+    assert.deepEqual(ledger.rows, [
+      { prompt_tokens: 500, completion_tokens: 200, monthly_credits: 1, extra_credits: 1, overage_credits: 0 },
+      { prompt_tokens: 500, completion_tokens: 200, monthly_credits: 0, extra_credits: 1, overage_credits: 1 },
+    ]);
+    const fallback = 'A equipe vai continuar este atendimento.';
+    await call('/ai/credits/fallback',200,{ ...staff, method: 'PUT', body: { message: fallback } });
+    assert.equal((await call<{ exhausted: boolean }>('/ai/credits',200,staff)).data.exhausted, true);
+    const fallbackSession = (await call<{ conversation: WidgetCase; token: string }>('/widget/conversations',201,{ body: data })).data;
+    widgetToken = fallbackSession.token;
+    const fallbackPath = '/widget/conversations/' + fallbackSession.conversation.id;
+    const fallbackReply = await call<{ handoffTriggered: boolean }>(fallbackPath + '/messages',201,
+      { ...publicWidget, body: { content: 'Qual é a capacidade deste copo?' } });
+    assert.equal(fallbackReply.data.handoffTriggered, true);
+    const fallbackCase = (await call<{ conversation: WidgetCase; messages: { content: string }[] }>(fallbackPath,200,publicWidget)).data;
+    assert.equal(fallbackCase.conversation.status, 'WAITING_FOR_HUMAN');
+    assert.ok(fallbackCase.messages.some(message => message.content === fallback));
+    console.log('✓ Franquia mensal, pacote idempotente, saldo concorrente e fallback humano sem chamada ao Gemini');
+
+    const planData = {
+      slug:'essencial-teste', name:'Essencial teste', monthlyPriceCents:9900, monthlyAICredits:12, active:true,
+      maxAgents:1, maxDepartments:2, maxRagDocuments:1, siteChat:true, geminiAI:false, whatsappMeta:false,
+      orderManagement:false, advancedReports:false, customDomain:false, internalDepartments:false,
+    };
+    const basicPlan = (await call<{id:string}>('/master/plans',201,{ ...staff, body:planData })).data;
+    const proPlan = (await call<{id:string}>('/master/plans',201,{ ...staff, body:{
+      ...planData,slug:'pro-teste',name:'Profissional teste',geminiAI:true,whatsappMeta:true,orderManagement:true,
+      advancedReports:true,customDomain:true,internalDepartments:true,monthlyAICredits:80,maxDepartments:4,
+    } })).data;
+    const newTenant = {
+      slug:'oficina',name:'Oficina',active:true,planId:basicPlan.id,
+      admin:{name:'Outra administradora',email:admin.email,password:'senha-oficina-testes-2026'},
+    };
+    const second = (await call<{id:string;subdomain:string}>('/master/tenants',201,{ ...staff, body:newTenant })).data;
+    assert.equal(second.subdomain,'oficina.localhost');
+    const secondaryHost = { host:second.subdomain };
+    await call('/branding',404,{ host:'dominio-desconhecido.test' });
+    const otherLogin = await call<{user:User}>('/auth/login',200,{ ...secondaryHost, body:newTenant.admin });
+    const otherCookie = otherLogin.response.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(otherCookie);
+    const otherStaff = { ...staff,...secondaryHost,cookieOverride:otherCookie };
+    assert.notEqual(otherLogin.data.user.id,admin.id);
+    await call('/auth/me',401,{ ...staff,...secondaryHost });
+    await call('/auth/me',401,{ ...staff,cookieOverride:otherCookie });
+    await call('/master/tenants',403,otherStaff);
+    await call('/conversations/' + fallbackSession.conversation.id,404,otherStaff);
+    await call(fallbackPath,404,{ ...publicWidget,...secondaryHost });
+    assert.deepEqual((await call('/conversations',200,otherStaff)).data,[]);
+    assert.deepEqual((await call('/products',200,otherStaff)).data,[]);
+    assert.deepEqual((await call('/knowledge',200,otherStaff)).data,[]);
+    const isolated = await withTenant(second.id,() => query<{ id:string }>('SELECT id FROM users'));
+    assert.deepEqual(isolated.rows.map(row => row.id),[otherLogin.data.user.id]);
+    await assert.rejects(withTenant(second.id,() => query(`INSERT INTO contacts(name,channel,tenant_id)
+      VALUES('Fora do escopo','WIDGET',$1)`,[tenantId])),{ code:'42501' });
+    await call('/widget/config?tenant=vitazza',404,secondaryHost);
+    const branding = { name:'Oficina Azul',theme:'dark',primaryColor:'#152c80',secondaryColor:'#be5a39',logoUrl:'/assets/oficina.png',faviconUrl:'/assets/oficina.ico' };
+    await call('/branding',200,{ ...otherStaff,method:'PUT',body:branding });
+    await call('/company',200,{...otherStaff,method:'PUT',body:{messages:{presentation:'Bem-vindo à Oficina Azul',start:'Escolha um setor.'}}});
+    const scopedBrand = await call<{branding:typeof branding;enabled:boolean}>('/widget/config?tenant=oficina',200);
+    assert.equal(scopedBrand.data.branding.name,branding.name);
+    assert.equal(scopedBrand.data.branding.theme,'dark');
+    assert.equal(scopedBrand.data.branding.primaryColor,branding.primaryColor);
+    assert.equal((await call<{name:string}>('/branding',200)).data.name,'Vitazza');
+    const widgetConfig = await call<{welcome:{presentation:string}}>('/widget/config?tenant=oficina',200);
+    assert.equal(widgetConfig.data.welcome.presentation,'Bem-vindo à Oficina Azul');
+    const savedSession = await call<{conversation:WidgetCase;token:string}>('/widget/conversations?tenant=oficina',201,
+      {body:{...data,remember:true}});
+    const widgetCookie = savedSession.response.headers.get('set-cookie');
+    assert.ok(widgetCookie?.includes('HttpOnly'));
+    const rawCookie = widgetCookie!.split(';')[0];
+    assert.equal((await call<{conversation:WidgetCase}>('/widget/session?tenant=oficina',200,{rawCookie})).data.conversation.id,
+      savedSession.data.conversation.id);
+    assert.equal((await call('/widget/session',200,{rawCookie})).data,null);
+    await call('/widget/session?tenant=oficina',200,{method:'DELETE',rawCookie});
+    assert.equal((await call('/widget/session?tenant=oficina',200,{rawCookie})).data,null);
+    widgetToken = savedSession.data.token;
+    await call('/widget/conversations/'+savedSession.data.conversation.id+'?tenant=oficina',404,publicWidget);
+    await call('/company/domains/custom',403,{...otherStaff,method:'PUT',body:{host:'chat.oficina.test'}});
+    const links = (await call<{channel:string;embedSnippet?:string}[]>('/integrations',200,otherStaff)).data;
+    assert.ok(links.find(item => item.channel==='widget')?.embedSnippet?.includes('data-tenant="oficina"'));
+    await call('/analytics',404,otherStaff);
+    await call('/reports/overview',403,otherStaff);
+    await call('/deliveries',403,otherStaff);
+    await call('/integrations/whatsapp',403,{ ...otherStaff,method:'PUT',body:{enabled:true} });
+    await call('/company/departments',403,{ ...otherStaff,body:{name:'Financeiro',customerVisible:false} });
+    const externalDepartment = (await call<{id:string}>('/company/departments',201,{ ...otherStaff,body:{name:'Comercial',routingRules:['cotação']} })).data;
+    await call('/company/departments',409,{ ...otherStaff,body:{name:'Terceiro setor'} });
+    const staffBody = { name:'Atendente oficina',email:agent.email,role:'AGENT',password:'senha-agente-oficina-2026',departmentIds:[externalDepartment.id] };
+    const secondaryAgent = (await call<{id:string}>('/auth/users',201,{ ...otherStaff,body:staffBody })).data;
+    await call('/auth/users',409,{ ...otherStaff,body:{...staffBody,email:'outro@example.test'} });
+    await call('/auth/users/'+admin.id,404,{ ...otherStaff,method:'PUT',body:{...staffBody,active:true} });
+    const note = { title:'Manual oficina',category:'Atendimento',content:'Documento exclusivo da Oficina Azul.',isVerified:true };
+    const otherDoc = (await call<{id:string}>('/knowledge',201,{ ...otherStaff,body:note })).data;
+    await call('/knowledge',409,{ ...otherStaff,body:note });
+    await call('/knowledge/'+otherDoc.id,404,{ ...staff,method:'PUT',body:note });
+    assert.ok((await call<KnowledgeDocument[]>('/knowledge',200,staff)).data.every(item => item.id !== otherDoc.id));
+    const otherCase = (await call<{conversation:WidgetCase;token:string}>('/widget/conversations?tenant=oficina',201,{body:data})).data;
+    widgetToken = otherCase.token;
+    await call('/widget/conversations/'+otherCase.conversation.id+'/messages?tenant=oficina',201,
+      { ...publicWidget,body:{content:'Preciso de cotação de peças.'} });
+    const scopedQueue = (await call<Conversation[]>('/conversations?department=Comercial',200,otherStaff)).data;
+    assert.equal(scopedQueue[0].id,otherCase.conversation.id);
+    const otherAgentLogin = await call('/auth/login',200,{ ...secondaryHost,body:staffBody });
+    const otherAgentCookie = otherAgentLogin.response.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(otherAgentCookie);
+    const otherAgent = { ...otherStaff,cookieOverride:otherAgentCookie };
+    assert.equal((await call<Conversation[]>('/conversations',200,otherAgent)).data.length,1);
+    await call('/conversations/internal',403,{ ...otherStaff,body:{departmentId:externalDepartment.id,subject:'Chamado',content:'Teste'} });
+    await call('/conversations/'+otherCase.conversation.id,404,staff);
+    await call('/auth/users/'+secondaryAgent.id,200,{ ...otherStaff,method:'PUT',
+      body:{...staffBody,password:undefined,name:'Atendente atualizado',active:true} });
+    const {admin:_initialAdmin,...tenantUpdate} = newTenant;
+    await call('/master/tenants/'+second.id,200,{ ...staff,method:'PUT',body:{...tenantUpdate,name:branding.name,planId:proPlan.id,customDomain:'chat.oficina.test'} });
+    await call('/company/domains/custom',400,{...otherStaff,method:'PUT',body:{host:'reservado.localhost'}});
+    await call('/company/domains/custom',200,{...otherStaff,method:'PUT',body:{host:'chat.oficina.test'}});
+    await call('/branding',404,{host:'chat.oficina.test'});
+    await query("UPDATE tenant_domains SET verified_at=now() WHERE host='chat.oficina.test'");
+    assert.equal((await call<{name:string}>('/branding',200,{host:'chat.oficina.test'})).data.name,branding.name);
+    assert.equal((await call<{monthlyAllowance:number}>('/ai/credits',200,otherStaff)).data.monthlyAllowance,80);
+    await call('/reports/overview',200,otherStaff);
+    const internal = (await call<{id:string}>('/company/departments',201,{ ...otherStaff,body:{name:'Financeiro',customerVisible:false} })).data;
+    const ticket = (await call<Conversation>('/conversations/internal',201,{ ...otherStaff,
+      body:{departmentId:internal.id,subject:'Chamado financeiro',content:'Pedido pelo painel'} })).data;
+    assert.equal(ticket.isInternal,true);
+    const visible = (await call<{departments:Array<{id:string}>}>('/widget/config?tenant=oficina',200)).data.departments;
+    assert.ok(visible.some(item => item.id === externalDepartment.id));
+    assert.ok(visible.every(item => item.id !== internal.id));
+    await call('/widget/conversations?tenant=oficina',400,{ body:{...data,departmentId:internal.id} });
+    await call('/conversations/'+ticket.id,403,otherAgent);
+    await call('/conversations/'+ticket.id+'/take',403,{ ...otherAgent,body:{} });
+    await call('/conversations/'+ticket.id+'/take',200,{ ...otherStaff,body:{} });
+    await call('/conversations/'+ticket.id+'/messages',201,{ ...otherStaff,body:{content:'Chamado atendido.'} });
+    await call('/auth/users/'+secondaryAgent.id,200,{ ...otherStaff,method:'PUT',body:{...staffBody,departmentIds:[],active:true,password:undefined} });
+    assert.deepEqual((await call('/conversations',200,otherAgent)).data,[]);
+    await call('/deliveries',400,{ ...otherStaff,body:{orderReference:'ID alheio',conversationId:fallbackSession.conversation.id,status:'PENDING'} });
+    await call('/master/tenants/'+second.id,200,{ ...staff,method:'PUT',body:{...tenantUpdate,name:branding.name,planId:basicPlan.id} });
+    await call('/branding',404,{host:'chat.oficina.test'});
+    await call('/reports/overview',403,otherStaff);
+    await call('/master/plans/'+basicPlan.id,200,{...staff,method:'PUT',body:{...planData,siteChat:false}});
+    await call('/widget/conversations?tenant=oficina',403,{body:data});
+    assert.equal((await call<{enabled:boolean}>('/widget/config?tenant=oficina',200)).data.enabled,false);
+    const cronSecret = randomBytes(32).toString('hex');
+    process.env.CRON_SECRET = cronSecret;
+    await call('/cron/maintenance',404);
+    assert.ok((await call<{completed:number}>('/cron/maintenance',200,{authorization:'Bearer '+cronSecret})).data.completed >= 2);
+    assert.equal((await call<{completed:number}>('/cron/maintenance',200,{authorization:'Bearer '+cronSecret})).data.completed,0);
+    vercelServer = createHttpServer(vercelDispatch).listen(0,'127.0.0.1');
+    await once(vercelServer,'listening');
+    const vercelAddress = vercelServer.address();
+    assert.ok(vercelAddress && typeof vercelAddress !== 'string');
+    const routed = await fetch('http://127.0.0.1:'+vercelAddress.port+'/api/dispatch?__route=v1%2Fwidget%2Fconfig&tenant=oficina');
+    assert.equal(routed.status,200);
+    assert.equal((await routed.json()).branding.name,'Oficina Azul');
+    console.log('✓ Tenant independente por domínio, autenticação e RLS, marca do widget, limites e troca de plano');
     await call('/auth/logout',200,{ ...staff, body: {} });
     await call('/auth/me',401,staff);
     console.log('✓ Entregas, integrações, LGPD, auditoria e encerramento de sessão');
   } finally {
+    if (vercelServer) { vercelServer.close(); await once(vercelServer,'close'); }
     if (server) { server.close(); await once(server, 'close'); }
     await closeDatabase();
     await socket?.stop();

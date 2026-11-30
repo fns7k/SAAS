@@ -4,20 +4,37 @@ import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 import type { AIConfiguration, User } from './types';
 
 const clients = new AsyncLocalStorage<PoolClient>();
+const tenantScopes = new AsyncLocalStorage<string | undefined>();
+export const vitazzaTenantId = '00000000-0000-4000-8000-000000000001';
+export const tenantId = () => tenantScopes.getStore();
+export function withTenant<T>(id: string, work: () => T) {
+  if (clients.getStore() && tenantId() !== id) throw new Error('Não é possível trocar o escopo durante uma transação.');
+  return tenantScopes.run(id, work);
+}
+export function withoutTenant<T>(work: () => T) {
+  if (clients.getStore()) throw new Error('Não é possível trocar o escopo durante uma transação.');
+  return tenantScopes.run(undefined, work);
+}
 let pool: Pool | undefined;
 
 function database() {
   if (!pool) {
     if (!process.env.DATABASE_URL && !process.env.PGHOST) throw new Error('Configure DATABASE_URL ou as variáveis PG*.');
     pool = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000,
-      statement_timeout: 15000, idle_in_transaction_session_timeout: 35000 });
+      max: process.env.VERCEL === '1' ? 4 : 10 });
     pool.on('error', (error) => console.error('PostgreSQL: conexão ociosa interrompida', error.message));
   }
   return pool;
 }
 
 export async function query<T extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []) {
-  return (clients.getStore() ?? database()).query<T>(sql, params);
+  const connection = clients.getStore();
+  if (connection) return connection.query<T>(sql, params);
+  if (!tenantId()) {
+    const statement = {text:sql,values:params,query_timeout:15000};
+    return database().query<T>(statement);
+  }
+  return transaction(() => clients.getStore()!.query<T>(sql, params));
 }
 
 export async function rows<T extends QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
@@ -31,16 +48,24 @@ export async function one<T extends QueryResultRow>(sql: string, params: unknown
 export async function transaction<T>(work: () => Promise<T>): Promise<T> {
   if (clients.getStore()) return work();
   const connection = await database().connect();
+  let discarded = false;
   try {
     await connection.query('BEGIN');
+    const scope = tenantId();
+    if (scope) {
+      await connection.query('SET LOCAL statement_timeout = 15000');
+      await connection.query('SET LOCAL idle_in_transaction_session_timeout = 35000');
+      await connection.query('SET LOCAL ROLE vitazza_runtime');
+      await connection.query("SELECT set_config('vitazza.tenant_id',$1,true)", [scope]);
+    }
     const result = await clients.run(connection, work);
     await connection.query('COMMIT');
     return result;
   } catch (error) {
-    await connection.query('ROLLBACK').catch(() => {});
+    await connection.query('ROLLBACK').catch(() => { discarded = true; });
     throw error;
   } finally {
-    connection.release();
+    connection.release(discarded);
   }
 }
 
@@ -56,6 +81,8 @@ export async function initializeDatabase() {
   }
 
   await transaction(async () => {
+    await query("SET LOCAL lock_timeout = '30s'");
+    await query("SET LOCAL statement_timeout = '5min'");
     await query('SELECT pg_advisory_xact_lock(20261127)');
     await query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz DEFAULT now())');
     const migrations = (await readdir('database/migrations')).filter(name => name.endsWith('.sql')).sort();
@@ -63,18 +90,34 @@ export async function initializeDatabase() {
       if (await one('SELECT 1 FROM schema_migrations WHERE name=$1', [name])) continue;
       // The previous Compose file initialized the original schema directly.
       const existing = name === '001_initial_schema.sql' && await one("SELECT 1 WHERE to_regclass('conversations') IS NOT NULL AND to_regclass('knowledge_chunks') IS NOT NULL");
-      if (!existing) await query(await readFile(`database/migrations/${name}`, 'utf8'));
+      if (!existing) {
+        const sql = await readFile(`database/migrations/${name}`, 'utf8');
+        await query(sql.replace(/^\s*BEGIN;\s*([\s\S]*)\s*COMMIT;\s*$/i, '$1'));
+      }
       await query('INSERT INTO schema_migrations(name) VALUES ($1)', [name]);
     }
+    await query("SELECT set_config('vitazza.tenant_id',$1,true)", [vitazzaTenantId]);
     if (process.env.SEED_VITAZZA === 'true' && !await one("SELECT 1 FROM schema_migrations WHERE name='seed/001_seed_vitazza.sql'")) {
       await query(await readFile('database/seeds/001_seed_vitazza.sql', 'utf8'));
       await query("INSERT INTO schema_migrations(name) VALUES ('seed/001_seed_vitazza.sql')");
     }
     const missingChunks = await rows<{ id: string; content: string }>(`SELECT id, content FROM knowledge_documents d
-      WHERE NOT EXISTS (SELECT 1 FROM knowledge_chunks c WHERE c.document_id=d.id)`);
+      WHERE d.tenant_id=active_tenant_id() AND NOT EXISTS (SELECT 1 FROM knowledge_chunks c WHERE c.document_id=d.id)`);
     const { indexDocument } = await import('./rag');
     for (const document of missingChunks) await indexDocument(document.id, document.content);
-    await query('INSERT INTO ai_config(settings) VALUES ($1) ON CONFLICT DO NOTHING', [{
+    await provisionAIConfig();
+  });
+  const unprotected = await withTenant(vitazzaTenantId,() => rows<{tableName:string}>(`SELECT c.relname AS "tableName"
+    FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relkind='r' AND
+      (c.relname='tenants' OR EXISTS (SELECT 1 FROM pg_attribute a
+        WHERE a.attrelid=c.oid AND a.attname='tenant_id' AND NOT a.attisdropped))
+      AND has_table_privilege(c.oid,'SELECT') AND NOT row_security_active(c.oid)`));
+  if (unprotected.length) throw new Error('Isolamento por empresa inativo nas tabelas: ' + unprotected.map(item=>item.tableName).join(', '));
+}
+
+export async function provisionAIConfig() {
+  await query('INSERT INTO ai_config(settings) VALUES ($1) ON CONFLICT DO NOTHING', [{
       model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
       systemInstruction: 'Atenda em português do Brasil. Fundamente informações comerciais nas fontes cadastradas e encaminhe ao atendimento humano quando necessário.',
       toneOfVoice: 'Cordial e profissional',
@@ -84,8 +127,7 @@ export async function initializeDatabase() {
       enabled: true,
       businessHours: { timezone: 'America/Sao_Paulo', days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00' },
       toolsEnabled: { catalogSearch: true, knowledgeRAG: true, commercialLead: true, humanHandoff: true },
-    }]);
-  });
+  }]);
 }
 
 export async function closeDatabase() {

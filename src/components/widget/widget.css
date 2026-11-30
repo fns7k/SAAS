@@ -1,7 +1,7 @@
 .vt-widget {
   --widget-ink: #152720;
   --widget-muted: #5d7065;
-  --widget-accent: #176548;
+  --widget-accent: var(--brand-primary, #176548);
   --widget-border: #dfe8e1;
   --widget-mint: #e7f3eb;
   --widget-shadow: 0 12px 30px #173e2810, 0 2px 5px #173e2808;
@@ -581,4 +581,20 @@
   .vt-widget__spin {
     animation: none;
   }
+}
+
+.vt-widget__header {
+  background: linear-gradient(135deg, var(--brand-primary, #152e24), var(--brand-secondary, #176548));
+}
+
+:root[data-brand-theme="dark"] .vt-widget {
+  --widget-ink: #edf5ef;
+  --widget-muted: #bacbc0;
+  --widget-border: #405248;
+  --widget-mint: #294233;
+}
+
+:root[data-brand-theme="dark"] :is(.vt-widget__chat, .vt-widget__guide, .vt-widget__body, .vt-widget__composer) {
+  background: #192720;
+  color: var(--widget-ink);
 }

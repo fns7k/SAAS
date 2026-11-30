@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
+    "db:prepare": "tsx server/prepare.ts",
+    "db:authorize": "tsx server/authorize.ts",
     "build": "vite build",
     "lint": "tsc --noEmit",
     "test": "tsx tests/runner.ts"

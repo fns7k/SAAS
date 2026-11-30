@@ -1,14 +1,18 @@
 import { HttpError, digest } from './auth';
 import { audit, getAIConfig, one, query, rows, transaction } from './db';
 import { geminiService, withinBusinessHours } from './gemini';
+import { AICreditsExhausted } from './ai-credits';
 import { handoffEngine, type Handoff } from './handoff';
 import { sendWhatsApp } from './integrations';
 import { activeLimit, getCompany, isCompanyOpen } from './company';
+import { getBranding, getPlan } from './tenancy';
 import type { ChannelType, Conversation, ConversationStatus, InternalNote, Message, User } from './types';
 
 const conversationColumns = `
-  'conv-' || c.id AS id, c.contact_id AS "contactId", coalesce(p.name,'Contato anonimizado') AS "contactName",
+  'conv-' || c.id AS id, c.contact_id AS "contactId",
+  coalesce(p.name,CASE WHEN c.internal_case THEN 'Chamado interno' ELSE 'Contato anonimizado' END) AS "contactName",
   p.email AS "contactEmail", p.phone AS "contactPhone", p.consent_at AS "consentAt", p.consent_version AS "consentVersion", c.channel, c.status, c.priority,
+  c.internal_case AS "isInternal",
   c.assigned_user_id AS "assignedUserId", u.name AS "assignedUserName", c.department, c.subject, c.summary,
   c.disposition_id AS "dispositionId",
   c.detected_intent AS "detectedIntent", c.confidence_score::float AS "confidenceScore", 
@@ -17,7 +21,7 @@ const conversationColumns = `
 const conversationFrom = 'FROM conversations c LEFT JOIN contacts p ON p.id=c.contact_id LEFT JOIN users u ON u.id=c.assigned_user_id';
 const messageColumns = `id, 'conv-' || conversation_id AS "conversationId", sender_type AS "senderType", 
   sender_id AS "senderId", sender_name AS "senderName", content, sources_cited AS "sourcesCited",
-  is_internal AS "isInternal", tokens_used AS "tokensUsed", created_at AS "createdAt"`;
+  is_internal AS "isInternal", created_at AS "createdAt"`;
 
 export function conversationId(id: string) {
   const value = id.replace(/^conv-/, '');
@@ -32,7 +36,19 @@ export async function getConversation(id: string, lock = false) {
   return conversation;
 }
 
-export function listConversations(status?: string, channel?: string, search = '') {
+export async function agentDepartments(actor: User) {
+  if (actor.role !== 'AGENT') return null;
+  const departments = await rows<{name:string}>(`SELECT d.name FROM tenant_user_departments a
+    JOIN departments d ON d.id=a.department_id WHERE a.user_id=$1`, [actor.id]);
+  return departments.length || actor.departmentScoped ? departments.map(department => department.name) : [actor.department];
+}
+
+export async function requireDepartment(actor: User, department?: string) {
+  const assignments = await agentDepartments(actor);
+  if (assignments && (!department || !assignments.includes(department))) throw new HttpError(403,'Conversa fora da sua fila.');
+}
+
+export function listConversations(status?: string, channel?: string, search = '', department?:string, assignments?:string[]|null) {
   return rows<Conversation>(`SELECT ${conversationColumns} ${conversationFrom}
     WHERE ($1::text IS NULL OR c.status::text=$1
       OR ($1='OPEN' AND c.status IN ('HUMAN_ACTIVE','WAITING_FOR_CUSTOMER'))
@@ -40,20 +56,25 @@ export function listConversations(status?: string, channel?: string, search = ''
     AND ($2::text IS NULL OR c.channel::text=$2)
     AND ($3='' OR strpos(lower(concat_ws(' ', p.name,p.email,p.phone,c.subject,c.summary,
       c.detected_intent,c.handoff_reason,'conv-'||c.id)),lower($3))>0)
-    ORDER BY c.last_message_at DESC, c.id DESC`, [status, channel, search.trim().replace(/^#/, '')]);
+    AND ($4::text IS NULL OR c.department=$4) AND ($5::text[] IS NULL OR c.department=ANY($5))
+    ORDER BY c.last_message_at DESC, c.id DESC`, [status, channel, search.trim().replace(/^#/, ''),department,assignments]);
 }
 
 export async function createConversation(data: {
   contactName: string; contactEmail?: string; contactPhone?: string; channel: ChannelType;
-  subject?: string; consentVersion?: string; token?: string;
+  subject?: string; consentVersion?: string; token?: string; departmentId?: string;
 }, actor?: User) {
   return transaction(async () => {
+    const selectedDepartment = data.departmentId && await one<{name:string}>(`SELECT name FROM departments
+      WHERE id=$1 AND customer_visible AND coalesce(settings->>'visibleInMenu','true')<>'false'`,[data.departmentId]);
+    if (data.departmentId && !selectedDepartment) throw new HttpError(400,'Setor indisponível no chat.');
     const contact = await one<{ id: string }>(`INSERT INTO contacts(name,email,phone,channel,consent_at,consent_version)
       VALUES ($1,$2,$3,$4,CASE WHEN $5::text IS NULL THEN NULL ELSE now() END,$5) RETURNING id`,
       [data.contactName, data.contactEmail, data.contactPhone, data.channel, data.consentVersion]);
-    const record = await one<{ id: string }>(`INSERT INTO conversations(contact_id,channel,department,subject,widget_token_hash)
-      VALUES ($1,$2,'Atendimento Geral',$3,$4) RETURNING id`,
-      [contact?.id, data.channel, data.subject, data.token ? digest(data.token) : null]);
+    const record = await one<{ id: string }>(`INSERT INTO conversations(contact_id,channel,department,subject,widget_token_hash,widget_token_expires_at)
+      VALUES ($1,$2,$3,$4,$5,CASE WHEN $5::text IS NOT NULL THEN now()+interval '7 days' END) RETURNING id`,
+      [contact?.id, data.channel, selectedDepartment ? selectedDepartment.name : 'Atendimento Geral',
+        data.subject, data.token ? digest(data.token) : null]);
     const conversation = await getConversation(record!.id);
     await audit('CONVERSATION_CREATED', 'CONVERSATION', actor, conversation.id, { channel: data.channel });
     return conversation;
@@ -62,13 +83,35 @@ export async function createConversation(data: {
 
 export async function verifyWidget(id: string, token?: string) {
   if (!token || !/^[a-f0-9]{64}$/.test(token) ||
-    !await one('SELECT 1 FROM conversations WHERE id=$1 AND widget_token_hash=$2', [conversationId(id), digest(token)]))
+    !await one('SELECT 1 FROM conversations WHERE id=$1 AND widget_token_hash=$2 AND widget_token_expires_at>now()', [conversationId(id), digest(token)]))
     throw new HttpError(404, 'Sessão de atendimento indisponível.');
+}
+
+export async function restoreWidget(token: string) {
+  const record = await one<{id:string}>(`SELECT id FROM conversations
+    WHERE widget_token_hash=$1 AND widget_token_expires_at>now() AND channel='WIDGET'`,[digest(token)]);
+  return record && getConversation(record.id);
+}
+
+export async function revokeWidget(token: string) {
+  await query('UPDATE conversations SET widget_token_hash=NULL,widget_token_expires_at=NULL WHERE widget_token_hash=$1',[digest(token)]);
+}
+
+export async function openInternalCase(actor: User, input: { subject:string; content:string; departmentId:string }) {
+  return transaction(async () => {
+    const destination = await one<{name:string}>('SELECT name FROM departments WHERE id=$1 AND NOT customer_visible',[input.departmentId]);
+    if (!destination) throw new HttpError(400,'Selecione um setor interno válido.');
+    const result = await one<{id:string}>(`INSERT INTO conversations(channel,status,department,subject,internal_case,handoff_at)
+      VALUES('API','WAITING_FOR_HUMAN',$1,$2,true,now()) RETURNING id`, [destination.name,input.subject]);
+    await insertMessage(result!.id,'AGENT',actor.name,input.content,{senderId:actor.id});
+    await audit('INTERNAL_CASE_OPENED','CONVERSATION',actor,result!.id,{department:destination.name});
+    return getConversation(result!.id);
+  });
 }
 
 export function getMessages(id: string, staff: boolean) {
   return rows<Message>(`SELECT ${messageColumns} FROM messages WHERE conversation_id=$1
-    AND ($2 OR (NOT is_internal AND (sender_type <> 'SYSTEM' OR sender_name = 'Atendimento Vitazza'))) ORDER BY created_at, id`, [conversationId(id), staff]);
+    AND ($2 OR NOT is_internal) ORDER BY created_at, id`, [conversationId(id), staff]);
 }
 
 const noteColumns = `n.id, 'conv-' || n.conversation_id AS "conversationId", n.author_id AS "authorId",
@@ -81,7 +124,7 @@ export function getNotes(id: string) {
 
 export async function addNote(id: string, author: User, content: string) {
   return transaction(async () => {
-    await getConversation(id, true);
+    await requireDepartment(author,(await getConversation(id, true)).department);
     const note = await one<InternalNote>(`WITH n AS (
       INSERT INTO internal_notes(conversation_id,author_id,content) VALUES ($1,$2,$3) RETURNING *)
       SELECT ${noteColumns} FROM n JOIN users u ON u.id=n.author_id`, [conversationId(id), author.id, content]);
@@ -94,7 +137,7 @@ async function insertMessage(id: string, senderType: Message['senderType'], send
   senderId?: string; sources?: Message['sourcesCited']; tokens?: number; externalId?: string;
 }) {
   const record = await one<Message>(`INSERT INTO messages(conversation_id,sender_type,sender_name,content,sender_id,sources_cited,tokens_used,external_id)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (external_id) DO NOTHING RETURNING ${messageColumns}`,
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (tenant_id,external_id) DO NOTHING RETURNING ${messageColumns}`,
     [conversationId(id), senderType, senderName, content, options?.senderId, JSON.stringify(options?.sources ?? []),
       options?.tokens ?? null, options?.externalId]);
   if (record) await query('UPDATE conversations SET last_message_at=$2 WHERE id=$1', [conversationId(id), record.createdAt]);
@@ -108,16 +151,25 @@ async function enqueueHuman(id: string, handoff: Handoff, available: boolean, ac
   await audit('CONVERSATION_HANDOFF_TRIGGERED', 'CONVERSATION', actor, id, { ...handoff, withinBusinessHours: available });
 }
 
-async function handoffMessage(conversation: Conversation, handoff: Handoff, available: boolean) {
+async function handoffMessage(conversation: Conversation, handoff: Handoff, available: boolean, fallbackMessage?: string) {
   const messages = (await getCompany()).messages;
-  const content = available ? (messages.waiting || 'Encaminhei seu atendimento para a equipe.') :
-    (messages.out_of_hours || 'Seu atendimento entrou na fila. A equipe responderá durante o horário de atendimento.');
+  const content = fallbackMessage ?? (available ? (messages.waiting || 'Encaminhei seu atendimento para a equipe.') :
+    (messages.out_of_hours || 'Seu atendimento entrou na fila. A equipe responderá durante o horário de atendimento.'));
+  if (handoff.department === 'Atendimento Geral' && conversation.department && await one(
+    'SELECT 1 FROM departments WHERE name=$1 AND customer_visible',[conversation.department])) {
+    handoff = { ...handoff, department:conversation.department };
+  }
+  const hidden = await one('SELECT 1 FROM departments WHERE name=$1 AND NOT customer_visible', [handoff.department]);
+  if (hidden) {
+    const visible = await one<{name:string}>('SELECT name FROM departments WHERE customer_visible ORDER BY name LIMIT 1');
+    handoff = { ...handoff, department: visible?.name ?? 'Atendimento Geral' };
+  }
   await enqueueHuman(conversation.id, handoff, available);
   if (conversation.channel === 'WHATSAPP') {
     try { await sendWhatsApp(conversation.contactPhone, content); }
     catch { await audit('CHANNEL_DELIVERY_FAILED', 'CONVERSATION', undefined, conversation.id, { channel: 'WHATSAPP' }); return null; }
   }
-  return await insertMessage(conversation.id, 'SYSTEM', 'Atendimento Vitazza', content) ?? null;
+  return await insertMessage(conversation.id, 'SYSTEM', 'Atendimento ' + (await getBranding()).name, content) ?? null;
 }
 
 export async function receiveCustomer(id: string, content: string, externalId?: string) {
@@ -133,15 +185,28 @@ export async function receiveCustomer(id: string, content: string, externalId?: 
 
   const config = await getAIConfig();
   const companyHours = await isCompanyOpen();
-  const deterministic = handoffEngine.evaluate(content, config);
+  const normalized = (value:string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const queryText = normalized(content);
+  const configured = (await rows<{name:string;routing_rules:string[]}>(
+    "SELECT name,routing_rules FROM departments WHERE customer_visible AND coalesce(settings->>'visibleInMenu','true')<>'false' ORDER BY name"))
+    .find(department => department.routing_rules.some(term => queryText.includes(normalized(term))));
+  const standardHandoff = handoffEngine.evaluate(content, config);
+  const deterministic = standardHandoff?.reason === 'EXPLICIT_REQUEST' || !configured ? standardHandoff
+    : { reason:'OUT_OF_SCOPE' as const, department:configured.name, priority:'NORMAL' as const };
   const available = withinBusinessHours(config);
   let reply: Awaited<ReturnType<typeof geminiService.generateReply>> | undefined;
-  if (!deterministic && config.enabled && process.env.GEMINI_API_KEY) {
+  let exhausted: AICreditsExhausted | undefined;
+  if (!deterministic && config.enabled && (await getPlan())?.geminiAI) {
     try {
-      reply = await geminiService.generateReply(content, await getMessages(id, false), config);
+      const caseId = conversationId(id);
+      const caseTenant = await one<{ tenant_id: string }>('SELECT tenant_id FROM conversations WHERE id=$1', [caseId]);
+      if (!caseTenant) throw new HttpError(404, 'Conversa não encontrada.');
+      reply = await geminiService.generateReply(content, await getMessages(id, false),
+        { tenantId: caseTenant.tenant_id, requestId: message.id, conversationId: caseId }, config);
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
-      await audit('AI_PROVIDER_UNAVAILABLE', 'CONVERSATION', undefined, id, { status: error.status });
+      if (error instanceof AICreditsExhausted) exhausted = error;
+      else await audit('AI_PROVIDER_UNAVAILABLE', 'CONVERSATION', undefined, id, { status: error.status });
     }
   }
 
@@ -157,7 +222,8 @@ export async function receiveCustomer(id: string, content: string, externalId?: 
         [conversationId(id), reply.model, reply.tokensUsed ?? 0]);
     }
     const handoff = deterministic ?? reply?.handoff ??
-      (!reply ? { reason: 'AI_UNAVAILABLE' as const, department: 'Atendimento Geral', priority: 'NORMAL' as const } : undefined);
+      (!reply ? { reason: exhausted ? 'AI_CREDITS_EXHAUSTED' as const : 'AI_UNAVAILABLE' as const,
+        department: 'Atendimento Geral', priority: 'NORMAL' as const } : undefined);
     if (handoff) {
       const triageIntents = { EXPLICIT_REQUEST: 'Solicitação de atendimento humano',
         COMPLAINT_OR_DAMAGE: 'Reclamação ou avaria', WHOLESALE_NEGOTIATION: 'Negociação no atacado' };
@@ -165,7 +231,7 @@ export async function receiveCustomer(id: string, content: string, externalId?: 
         const intent = triageIntents[deterministic.reason as keyof typeof triageIntents];
         await query('UPDATE conversations SET detected_intent=$2, confidence_score=NULL WHERE id=$1', [conversationId(id), intent]);
       }
-      await handoffMessage(current, handoff, available && companyHours.open);
+      await handoffMessage(current, handoff, available && companyHours.open, exhausted?.fallbackMessage);
       return { ...empty, handoffTriggered: true };
     }
     if (!reply) return empty;
@@ -177,7 +243,7 @@ export async function receiveCustomer(id: string, content: string, externalId?: 
         return { ...empty, handoffTriggered: true };
       }
     }
-    const aiReply = await insertMessage(id, 'BOT', 'Assistente Virtual Vitazza', reply.replyText,
+    const aiReply = await insertMessage(id, 'BOT', 'Assistente Virtual ' + (await getBranding()).name, reply.replyText,
       { sources: reply.sourcesCited, tokens: reply.tokensUsed });
     if (reply.resolved && /\b(resolvid[oa]|resolveu|solucionad[oa])\b/i.test(content)) {
       await query("UPDATE conversations SET status='RESOLVED', resolved_at=now(), resolved_by='AI' WHERE id=$1", [conversationId(id)]);
@@ -190,10 +256,11 @@ export async function receiveCustomer(id: string, content: string, externalId?: 
 export async function sendAgent(id: string, actor: User, content: string) {
   return transaction(async () => {
     const conversation = await getConversation(id, true);
+    await requireDepartment(actor,conversation.department);
     if (!['HUMAN_ACTIVE','WAITING_FOR_CUSTOMER'].includes(conversation.status) || conversation.assignedUserId !== actor.id)
       throw new HttpError(409, 'Assuma o atendimento antes de responder.');
     if (conversation.channel === 'WHATSAPP') await sendWhatsApp(conversation.contactPhone, content);
-    if (conversation.channel === 'EMAIL' || conversation.channel === 'API')
+    if (conversation.channel === 'EMAIL' || (conversation.channel === 'API' && !conversation.isInternal))
       throw new HttpError(409, 'O canal desta conversa não tem envio configurado.');
     const message = await insertMessage(id, 'AGENT', actor.name, content, { senderId: actor.id });
     return { message, aiReply: null };
@@ -203,6 +270,8 @@ export async function sendAgent(id: string, actor: User, content: string) {
 export async function changeStatus(id: string, actor: User, status: ConversationStatus, take = false, dispositionId?: string | null) {
   return transaction(async () => {
     const current = await getConversation(id, true);
+    await requireDepartment(actor,current.department);
+    if (status === 'BOT_ACTIVE' && current.isInternal) throw new HttpError(409,'Chamados internos são atendidos pela equipe.');
     if (!handoffEngine.isValidTransition(current.status, status))
       throw new HttpError(409, 'Transição de atendimento inválida.');
     if (current.assignedUserId && current.assignedUserId !== actor.id && actor.role === 'AGENT')
@@ -237,11 +306,18 @@ export async function changeStatus(id: string, actor: User, status: Conversation
 export async function transferConversation(id: string, actor: User, department: string, assignedUserId?: string | null) {
   return transaction(async () => {
     const current = await getConversation(id, true);
+    await requireDepartment(actor,current.department);
     if (['RESOLVED','CLOSED'].includes(current.status)) throw new HttpError(409, 'Reabra o atendimento para transferi-lo.');
     if (current.assignedUserId && current.assignedUserId !== actor.id && actor.role === 'AGENT')
       throw new HttpError(403, 'O atendimento já possui um responsável.');
-    if (assignedUserId && !await one("SELECT 1 FROM users WHERE id=$1 AND is_active AND role<>'AUDITOR'", [assignedUserId]))
-      throw new HttpError(400, 'Atendente inválido.');
+    const target = await one<{customer_visible:boolean}>('SELECT customer_visible FROM departments WHERE name=$1',[department]);
+    if (target?.customer_visible === false && !(await getPlan())?.internalDepartments) throw new HttpError(403,'Setores internos indisponíveis no plano.');
+    if (assignedUserId) {
+      const assignee = await one<User>(`SELECT id,role,department,department_scoped AS "departmentScoped"
+        FROM users WHERE id=$1 AND is_active AND role<>'AUDITOR'`, [assignedUserId]);
+      if (!assignee || (assignee.role === 'AGENT' && !(await agentDepartments(assignee))?.includes(department)))
+        throw new HttpError(400, 'Atendente inválido para o setor de destino.');
+    }
     await query(`UPDATE conversations SET department=$2, assigned_user_id=$3,
       status=(CASE WHEN $3::uuid IS NULL THEN 'WAITING_FOR_HUMAN' ELSE 'HUMAN_ACTIVE' END)::conversation_status,
       handoff_at=coalesce(handoff_at,now()), last_message_at=now() WHERE id=$1`, [conversationId(id), department, assignedUserId]);

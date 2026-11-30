@@ -26,9 +26,13 @@ export type HandoffReasonType =
   | 'SENSITIVE_DATA'
   | 'UNRESOLVED_DISPUTE'
   | 'OUT_OF_SCOPE'
-  | 'AI_UNAVAILABLE';
+  | 'AI_UNAVAILABLE'
+  | 'AI_CREDITS_EXHAUSTED';
 
 export interface User {
+  platformAdmin?: boolean;
+  departmentScoped?: boolean;
+  permissions?: Record<string, boolean>;
   id: string;
   name: string;
   email: string;
@@ -82,6 +86,7 @@ export interface InternalNote {
 }
 
 export interface Conversation {
+  isInternal?: boolean;
   id: string;
   contactId?: string;
   contactName: string;
@@ -201,6 +206,7 @@ export interface Integration {
   channel: 'widget'|'whatsapp'|'webhook'|'crm'|'erp';
   name: string;
   enabled: boolean;
+  available: boolean;
   configured: boolean;
   testedAt?: string;
   testOk?: boolean;
@@ -249,7 +255,10 @@ export interface CompanySettings {
   hours: Array<{ day: number; enabled: boolean; opensAt?: string; closesAt?: string }>;
 }
 
-export interface Department { id: string; name: string; parentId?: string; color: string; schedule: Record<string, unknown>; settings: Record<string, unknown>; }
+export interface Department {
+  id: string; name: string; parentId?: string; color: string; schedule: Record<string, unknown>;
+  settings: Record<string, unknown>; customerVisible?: boolean; routingRules?: string[];
+}
 export interface Disposition { id: string; name: string; active: boolean; }
 export interface Holiday { id: string; name: string; date: string; recurring: boolean; active: boolean; }
 export interface Unit { id: string; chatbotName: string; internalName: string; address: Record<string, unknown>; latitude?: number; longitude?: number; departmentId?: string; active: boolean; }

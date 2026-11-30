@@ -8,7 +8,9 @@ export class ApiError extends Error {
 }
 
 async function request<T>(endpoint: string, options?: { method?: string; body?: unknown; token?: string }): Promise<T> {
-  const response = await fetch('/api/v1' + endpoint, {
+  const widgetTenant = location.pathname === '/widget' && endpoint.startsWith('/widget/')
+    ? new URLSearchParams(location.search).get('tenant') : null;
+  const response = await fetch('/api/v1' + endpoint + (widgetTenant ? '?tenant=' + encodeURIComponent(widgetTenant) : ''), {
     method: options?.method,
     headers: { ...(options?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(options?.token ? { 'X-Widget-Token': options.token } : {}) },
@@ -32,19 +34,49 @@ const widget = (id: string) => '/widget' + conversation(id);
 const write = (body: unknown, method = 'POST') => ({ method, body });
 export type SearchResult = { contextText: string; citations: SourceCitation[]; confidenceScore: number };
 export type AIReply = { replyText: string; detectedIntent: string; confidenceScore: number; sourcesCited: SourceCitation[];
-  tokensUsed?: number; shouldHandoff: boolean; handoffReason?: string };
+  creditsUsed?: number; shouldHandoff: boolean; handoffReason?: string };
+export type AICreditBalance = {
+  monthlyAllowance: number; monthlyUsed: number; extraRemaining: number; available: number;
+  fallbackMessage: string; enabled: boolean; exhausted: boolean; estimatedConversations: number | null;
+};
+export type Branding = {
+  id: string; slug: string; name: string; logoUrl: string | null; faviconUrl: string | null;
+  primaryColor: string; secondaryColor: string; privacyUrl: string | null; theme: 'light'|'dark';
+};
+export type PlanFeatures = {
+  siteChat: boolean; geminiAI: boolean; whatsappMeta: boolean; orderManagement: boolean;
+  advancedReports: boolean; customDomain: boolean; internalDepartments: boolean;
+};
+export type CompanyDomain = {host:string;kind:'SUBDOMAIN'|'CUSTOM';verified:boolean};
+export type PlanAccess = PlanFeatures & { name: string; maxAgents: number|null; maxDepartments: number|null; maxRagDocuments: number|null };
+export type PlanRecord = PlanAccess & { id: string; slug: string; monthlyPriceCents: number; monthlyAICredits: number; active: boolean };
+export type TenantRecord = {
+  id: string; name: string; slug: string; active: boolean; planId: string|null; subscriptionStatus: 'ACTIVE'|'SUSPENDED'|'CANCELED';
+  aiCreditOverride: number|null; subdomain: string|null; customDomain: string|null; customDomainVerified: boolean;
+};
+export type TenantUpdate = Omit<TenantRecord,'id'|'customDomainVerified'|'planId'|'subdomain'> & {
+  planId: string; subdomain?: string | null; admin?: { name:string; email:string; password:string };
+};
 
 export const api = {
   login: (email: string, password: string) => request<{ user: User }>('/auth/login', write({ email, password })),
   logout: () => request<{ success: boolean }>('/auth/logout', write({})),
   me: () => request<User>('/auth/me'),
   getUsers: () => request<User[]>('/auth/users'),
-  createUser: (body: { name: string; email: string; password: string; role: User['role']; department: string }) =>
+  createUser: (body: { name: string; email: string; password: string; role: User['role']; department?: string; departmentIds?:string[] }) =>
     request<User>('/auth/users', write(body)),
-  getConversations: (params: { status?: string; channel?: string; search?: string } = {}) =>
+  listStaff: () => request<Array<User & {departmentIds:string[]}>>('/auth/staff'),
+  updateStaff: (id:string, body:{ name:string; email:string; password?:string; role:User['role']; department?:string; departmentIds:string[]; active:boolean }) =>
+    request<User>('/auth/users/'+id,write(body,'PUT')),
+  getCompanyPermissions: () => request<Array<{role:string; permissions:Record<string,boolean>}>>('/company/permissions'),
+  saveCompanyPermissions: (role:string, permissions:Record<string,boolean>) =>
+    request<{role:string;permissions:Record<string,boolean>}>('/company/permissions/'+role,write(permissions,'PUT')),
+  getConversations: (params: { status?: string; channel?: string; search?: string; department?:string } = {}) =>
     request<Conversation[]>(pathWithQuery('/conversations', params)),
   getConversation: (id: string) =>
     request<{ conversation: Conversation; messages: Message[]; internalNotes: InternalNote[] }>(conversation(id)),
+  openInternalCase: (body:{departmentId:string;subject:string;content:string}) =>
+    request<Conversation>('/conversations/internal',write(body)),
   sendMessage: (id: string, content: string) => request<{ message: Message }>(conversation(id) + '/messages', write({ content })),
   addInternalNote: (id: string, content: string) => request<InternalNote>(conversation(id) + '/notes', write({ content })),
   takeControl: (id: string) => request<Conversation>(conversation(id) + '/take', write({})),
@@ -52,13 +84,30 @@ export const api = {
   updateStatus: (id: string, status: ConversationStatus) => request<Conversation>(conversation(id) + '/status', write({ status }, 'PATCH')),
   transfer: (id: string, department: string, assignedUserId?: string | null) =>
     request<Conversation>(conversation(id) + '/transfer', write({ department, assignedUserId })),
-  getWidgetConfig: () => request<{ enabled: boolean; consentVersion: string; privacyUrl?: string; pollMs: number }>('/widget/config'),
-  createWidget: (body: { contactName: string; contactEmail?: string; consent: boolean }) =>
+  getWidgetConfig: () => request<{ branding:Branding; enabled: boolean; consentVersion: string; privacyUrl?: string;
+    welcome:{presentation?:string;start?:string}; departments:Array<{id:string;name:string}>; pollMs: number }>('/widget/config'),
+  restoreWidget: () => request<{ conversation: WidgetCase; messages: Message[] }|null>('/widget/session'),
+  resetWidget: (token?:string) => request<{success:boolean}>('/widget/session',{ method:'DELETE',token }),
+  getBranding: () => request<Branding>('/branding'),
+  saveBranding: (body: Omit<Branding,'id'|'slug'>) => request<Branding>('/branding',write(body,'PUT')),
+  getCompanyDomains: () => request<CompanyDomain[]>('/company/domains'),
+  saveCompanyDomain: (host:string|null) => request<CompanyDomain[]>('/company/domains/custom',write({host},'PUT')),
+  verifyCompanyDomain: () => request<{verified:boolean}>('/company/domains/custom/verify',write({})),
+  getPlan: () => request<PlanAccess|null>('/plan'),
+  listTenants: () => request<TenantRecord[]>('/master/tenants'),
+  saveTenant: (body:TenantUpdate,id?:string) => request<TenantRecord>(id ? '/master/tenants/'+id : '/master/tenants',write(body,id?'PUT':'POST')),
+  verifyDomain: (id:string) => request<{verified:boolean}>('/master/tenants/'+id+'/verify-domain',write({})),
+  listPlans: () => request<PlanRecord[]>('/master/plans'),
+  savePlan: (body:Omit<PlanRecord,'id'>,id?:string) => request<PlanRecord>(id ? '/master/plans/'+id : '/master/plans',write(body,id?'PUT':'POST')),
+  grantCredits: (id:string, credits:number, reference:string) => request<AICreditBalance>('/master/tenants/'+id+'/ai-credit-grants',write({credits,reference})),
+  saveMeta: (body:{version:string;phoneId:string;businessId?:string;accessToken:string;appSecret:string;verifyToken:string}) =>
+    request<Integration[]>('/integrations/whatsapp/credentials',write(body,'PUT')),
+  createWidget: (body: { contactName: string; contactEmail?: string; departmentId?:string; consent: boolean; remember?:boolean }) =>
     request<{ conversation: WidgetCase; token: string }>('/widget/conversations', write(body)),
-  getWidgetCase: (id: string, token: string) => request<{ conversation: WidgetCase; messages: Message[] }>(widget(id), { token }),
-  sendWidgetMessage: (id: string, token: string, content: string) =>
+  getWidgetCase: (id: string, token?: string) => request<{ conversation: WidgetCase; messages: Message[] }>(widget(id), { token }),
+  sendWidgetMessage: (id: string, token: string|undefined, content: string) =>
     request<{ message: Message; aiReply: Message | null; handoffTriggered: boolean }>(widget(id) + '/messages', { ...write({ content }), token }),
-  sendWidgetFeedback: (id: string, token: string, rating: number, comment?: string) =>
+  sendWidgetFeedback: (id: string, token: string|undefined, rating: number, comment?: string) =>
     request<{ success: boolean }>(widget(id) + '/feedback', { ...write({ rating, comment }), token }),
   getKnowledge: (category?: string, verifiedOnly?: boolean) =>
     request<KnowledgeDocument[]>(pathWithQuery('/knowledge', { category, verifiedOnly: verifiedOnly ? 'true' : undefined })),
@@ -72,6 +121,8 @@ export const api = {
   getAIConfig: () => request<AIConfiguration>('/ai/config'),
   updateAIConfig: (data: AIConfiguration) => request<AIConfiguration>('/ai/config', write(data, 'PUT')),
   simulateAI: (message: string) => request<AIReply>('/ai/simulate', write({ message })),
+  getAICredits: () => request<AICreditBalance>('/ai/credits'),
+  saveAICreditFallback: (message: string) => request<AICreditBalance>('/ai/credits/fallback', write({ message }, 'PUT')),
   getReportsOverview: (from?: string, to?: string) => request<ReportMetrics>(pathWithQuery('/reports/overview', { from, to })),
   getPrivacyRequests: () => request<PrivacyRequest[]>('/privacy/requests'),
   createPrivacyRequest: (data: Partial<PrivacyRequest>) => request<PrivacyRequest>('/privacy/requests', write(data)),

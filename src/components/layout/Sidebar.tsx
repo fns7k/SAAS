@@ -4,6 +4,8 @@ import {
 } from 'lucide-react';
 import type { UserRole } from '../../types';
 import { Brand } from './Brand';
+import { useBrand } from './TenantBrand';
+import type { PlanAccess, PlanFeatures } from '../../api/client';
 
 const sections = [
   { name: 'Atendimento', items: [
@@ -22,7 +24,7 @@ const sections = [
     { id: 'automations', title: 'Automações', description: 'Consulte regras persistidas de automação.', icon: Workflow },
     { id: 'campaigns', title: 'Campanhas', description: 'Gerencie campanhas de WhatsApp.', icon: Send },
     { id: 'knowledge', title: 'Base de Conhecimento', description: 'Gerencie as fontes consultadas pela IA e teste a recuperação de informações (RAG).', icon: BookOpen },
-    { id: 'catalog', title: 'Catálogo de Produtos', description: 'Consulte e gerencie as especificações dos produtos Vitazza.', icon: Package },
+    { id: 'catalog', title: 'Catálogo de Produtos', description: 'Consulte e gerencie as especificações dos produtos.', icon: Package },
     { id: 'ai-config', title: 'Configuração da IA', description: 'Ajuste o comportamento da assistente e teste suas respostas.', icon: SlidersHorizontal },
     { id: 'integrations', title: 'Canais & Integrações', description: 'Veja os canais disponíveis e teste suas conexões.', icon: Plug },
   ] },
@@ -32,7 +34,7 @@ const sections = [
     { id: 'analytics', title: 'Relacionamento e NPS', description: 'Resultados das avaliações dos clientes.', icon: ChartNoAxesCombined },
   ] },
   { name: 'Administração', items: [
-    { id: 'company', title: 'Empresa', description: 'Gerencie os dados da Vitazza e as regras de atendimento.', icon: Building2 },
+    { id: 'company', title: 'Empresa', description: 'Gerencie a identidade, os setores e as regras de atendimento.', icon: Building2 },
     { id: 'finance', title: 'Painel Financeiro', description: 'Acompanhe o plano, os créditos e as faturas da conta.', icon: CreditCard },
     { id: 'privacy', title: 'Privacidade & LGPD', description: 'Acompanhe solicitações de titulares e a política de retenção.', icon: ShieldCheck },
     { id: 'audit', title: 'Trilha de Auditoria', description: 'Consulte o histórico de ações registradas na plataforma.', icon: History },
@@ -43,6 +45,14 @@ const sections = [
 export type NavView = typeof sections[number]['items'][number]['id'];
 const views = sections.flatMap(section => section.items.map(item => ({ ...item, section: section.name })));
 export const getView = (id: NavView) => views.find(view => view.id === id)!;
+const planModules: Partial<Record<NavView,keyof PlanFeatures>> = {
+  dashboard:'advancedReports', audit:'advancedReports', analytics:'advancedReports', monitor:'advancedReports',
+  funnels:'advancedReports', widget:'siteChat', campaigns:'whatsappMeta', 'ai-config':'geminiAI',
+};
+export function viewAvailable(view: NavView, plan: PlanAccess|null|undefined) {
+  const feature = planModules[view];
+  return !feature || Boolean(plan?.[feature]);
+}
 
 interface SidebarProps {
   currentView: NavView;
@@ -50,9 +60,13 @@ interface SidebarProps {
   waitingCount?: number;
   currentRole: UserRole;
   onClose?: () => void;
+  plan?:PlanAccess|null;
+  platformAdmin?:boolean;
+  permissions?:Record<string,boolean>;
 }
 
-export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, onClose }: SidebarProps) {
+export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, onClose, plan, platformAdmin,permissions }: SidebarProps) {
+  const { brand } = useBrand();
   return (
     <aside className="vz-sidebar">
       <div className="vz-sidebar-brand">
@@ -64,7 +78,11 @@ export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, on
           <div key={section.name} className="vz-nav-group">
             <p>{section.name}</p>
             {section.items.filter(({ id }) => {
+              if (!viewAvailable(id,plan)) return false;
               if (id === 'ai-config') return currentRole === 'ADMIN' || currentRole === 'SUPERVISOR';
+              if (id === 'finance') return Boolean(permissions?.['billing.read']);
+              if (id === 'webhooks' || id === 'api-keys') return Boolean(permissions?.['integrations.read']);
+              if (currentRole === 'AGENT' && ['dashboard','funnels','monitor','analytics'].includes(id)) return false;
               return currentRole !== 'AGENT' || (id !== 'privacy' && id !== 'audit');
             }).map(({ id, title, icon: Icon }) => (
               <button type="button" key={id} onClick={() => onNavigate(id)} aria-current={currentView === id ? 'page' : undefined}>
@@ -76,10 +94,11 @@ export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, on
           </div>
         ))}
       </nav>
-      <div className="vz-sidebar-foot">
+      {platformAdmin && <a href="/master" className="block rounded-lg border border-white/20 px-3 py-2 text-sm text-white">Painel Dev</a>}
+      {brand.slug === 'vitazza' && <div className="vz-sidebar-foot">
         <span className="vz-location-icon"><MapPin size={16} aria-hidden="true" /></span>
         <div><strong>Mogi das Cruzes</strong><span>São Paulo, Brasil</span></div>
-      </div>
+      </div>}
     </aside>
   );
 }

@@ -72,7 +72,7 @@ const matchSubject = "(($1<>'' AND lower(p.email)=lower($1)) OR ($2<>'' AND p.ph
 async function subjectData(subject: Subject) {
   const identifiers = subjects(subject);
   const contacts = await rows(`SELECT p.* FROM contacts p WHERE ${matchSubject}`, identifiers);
-  const conversations = await rows(`SELECT to_jsonb(c) - 'widget_token_hash' AS conversation
+  const conversations = await rows(`SELECT to_jsonb(c) - 'widget_token_hash' - 'widget_token_expires_at' AS conversation
     FROM conversations c JOIN contacts p ON p.id=c.contact_id WHERE ${matchSubject}`, identifiers);
   const messages = await rows(`SELECT m.conversation_id, m.sender_type, m.content, m.created_at FROM messages m
     JOIN conversations c ON c.id=m.conversation_id JOIN contacts p ON p.id=c.contact_id
@@ -120,7 +120,7 @@ export async function updatePrivacyRequest(actor: User, id: string, status: Priv
       await query('DELETE FROM messages WHERE conversation_id=ANY($1::uuid[])', [conversationIds]);
       await query('DELETE FROM deliveries WHERE conversation_id=ANY($1::uuid[])', [conversationIds]);
       if (request.requestType === 'DELETION') await query('DELETE FROM conversations WHERE id=ANY($1::uuid[])', [conversationIds]);
-      else await query(`UPDATE conversations SET contact_id=NULL, widget_token_hash=NULL, subject=NULL, summary=NULL,
+      else await query(`UPDATE conversations SET contact_id=NULL, widget_token_hash=NULL,widget_token_expires_at=NULL,subject=NULL, summary=NULL,
         detected_intent=NULL, confidence_score=NULL, status='CLOSED', closed_at=coalesce(closed_at,now())
         WHERE id=ANY($1::uuid[])`, [conversationIds]);
       await query('DELETE FROM contacts WHERE id=ANY($1::uuid[])', [ids]);
@@ -165,13 +165,23 @@ export function listAudit(search: string, limit: number, offset: number) {
 const deliveryColumns = `id, 'conv-' || conversation_id AS "conversationId", order_reference AS "orderReference",
   tracking_code AS "trackingCode", status, updated_at AS "updatedAt"`;
 
-export function listDeliveries() {
-  return rows<Delivery>(`SELECT ${deliveryColumns} FROM deliveries ORDER BY updated_at DESC`);
+const deliveryDepartment = `coalesce((SELECT c.department FROM conversations c WHERE c.id=deliveries.conversation_id),'Logística')`;
+
+export function listDeliveries(sectors: string[]|null) {
+  return rows<Delivery>(`SELECT ${deliveryColumns} FROM deliveries
+    WHERE $1::text[] IS NULL OR ${deliveryDepartment}=ANY($1) ORDER BY updated_at DESC`, [sectors]);
 }
 
-export async function saveDelivery(actor: User, delivery: Omit<Delivery,'updatedAt'|'id'>, id?: string) {
+export async function saveDelivery(actor: User, delivery: Omit<Delivery,'updatedAt'|'id'>, id?: string, sectors?:string[]|null) {
   return transaction(async () => {
-    const parameters = [delivery.conversationId ? conversationId(delivery.conversationId) : null, delivery.orderReference,
+    const conversation = delivery.conversationId ? conversationId(delivery.conversationId) : null;
+    if (sectors) {
+      const target = conversation ? await one<{department:string}>('SELECT department FROM conversations WHERE id=$1',[conversation]) : {department:'Logística'};
+      if (!target || !sectors.includes(target.department)) throw new HttpError(403,'Pedido fora dos seus setores.');
+      if (id && !await one(`SELECT id FROM deliveries WHERE id=$1 AND ${deliveryDepartment}=ANY($2::text[]) FOR UPDATE`,[id,sectors]))
+        throw new HttpError(404,'Entrega não encontrada.');
+    }
+    const parameters = [conversation, delivery.orderReference,
       delivery.trackingCode, delivery.status];
     const saved = id ? await one<Delivery>(`UPDATE deliveries SET conversation_id=$1, order_reference=$2, tracking_code=$3,
       status=$4, updated_at=now() WHERE id=$5 RETURNING ${deliveryColumns}`, [...parameters, id]) :

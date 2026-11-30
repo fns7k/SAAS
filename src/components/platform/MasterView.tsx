@@ -1,0 +1,172 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { api, type PlanFeatures, type PlanRecord, type TenantRecord } from '../../api/client';
+
+export const featureLabels: Record<keyof PlanFeatures,string> = {
+  siteChat:'Chat no site', geminiAI:'IA Gemini', whatsappMeta:'WhatsApp Meta', orderManagement:'Pedidos e entregas',
+  advancedReports:'Relatórios e auditoria', customDomain:'Domínio próprio', internalDepartments:'Setores internos',
+};
+const field = 'vz-form-field block w-full rounded-lg border p-2';
+const button = 'vz-primary-button';
+const get = (form:FormData, key:string) => String(form.get(key) ?? '').trim();
+const number = (form:FormData, key:string) => get(form,key) === '' ? null : Number(get(form,key));
+
+export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
+  const [tenants,setTenants] = useState<TenantRecord[]>([]);
+  const [plans,setPlans] = useState<PlanRecord[]>([]);
+  const [tenantId,setTenantId] = useState('');
+  const [planId,setPlanId] = useState('');
+  const [loading,setLoading] = useState(true);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const [notice,setNotice] = useState('');
+  const tenant = tenants.find(item => item.id === tenantId);
+  const plan = plans.find(item => item.id === planId);
+
+  async function refresh() {
+    const [companies,contracts] = await Promise.all([api.listTenants(),api.listPlans()]);
+    setTenants(companies);
+    setPlans(contracts);
+  }
+  useEffect(() => {
+    refresh().catch((failure:Error) => setError(failure.message)).finally(() => setLoading(false));
+  },[]);
+
+  async function run(work: () => Promise<string>, reload = true) {
+    if (busy) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const message = await work();
+      if (reload) await refresh();
+      setNotice(message);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Não foi possível concluir a ação.'); }
+    finally { setBusy(false); }
+  }
+
+  function savePlan(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    void run(async () => {
+      const flags = Object.fromEntries(Object.keys(featureLabels).map(key => [key,form.has(key)])) as PlanFeatures;
+      const saved = await api.savePlan({
+        ...flags, slug:get(form,'slug'), name:get(form,'name'), active:form.has('active'),
+        monthlyPriceCents:Math.round(Number(get(form,'price'))*100), monthlyAICredits:Number(get(form,'monthlyAICredits')),
+        maxAgents:number(form,'maxAgents'), maxDepartments:number(form,'maxDepartments'), maxRagDocuments:number(form,'maxRagDocuments'),
+      },planId || undefined);
+      setPlanId(saved.id);
+      return 'Plano salvo.';
+    });
+  }
+
+  function saveTenant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const element = event.currentTarget;
+    const form = new FormData(element);
+    void run(async () => {
+      const saved = await api.saveTenant({
+        name:get(form,'name'), slug:get(form,'slug'), active:form.has('active'), planId:get(form,'planId'),
+        subscriptionStatus:get(form,'status') as TenantRecord['subscriptionStatus'],
+        aiCreditOverride:number(form,'aiCreditOverride'), customDomain:get(form,'customDomain') || null,
+        subdomain:get(form,'subdomain') || (tenant ? null : undefined),
+        admin:get(form,'adminEmail') ? {
+          name:get(form,'adminName'), email:get(form,'adminEmail'), password:String(form.get('adminPassword') || ''),
+        } : undefined,
+      },tenantId || undefined);
+      if (saved.id === tenantId) {
+        element.querySelectorAll<HTMLInputElement>('[name^="admin"]').forEach(input => { input.value=''; });
+      }
+      setTenantId(saved.id);
+      return 'Empresa salva.';
+    });
+  }
+
+  function grant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!tenant) return;
+    const element = event.currentTarget;
+    const form = new FormData(element);
+    void run(async () => {
+      const credits = await api.grantCredits(tenant.id,Number(get(form,'credits')),get(form,'reference'));
+      element.reset();
+      return `Pacote registrado. Saldo extra de ${new Intl.NumberFormat('pt-BR').format(credits.extraRemaining)} créditos.`;
+    },false);
+  }
+
+  return <main className="vz-platform mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-2xl font-semibold">Administração da plataforma</h1>
+      <div className="flex gap-4"><a href="/" className="underline">Ir para atendimento</a>
+        <button type="button" className="underline" onClick={() => void run(async () => { await onLogout(); return ''; },false)}>Sair</button></div>
+    </header>
+    {error && <p role="alert" className="vz-feedback">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {loading && <p role="status">Carregando empresas e planos…</p>}
+    {!loading && <div className="grid items-start gap-5 lg:grid-cols-2">
+      <section className="vz-module-card space-y-4">
+        <h2 className="vz-module-title">Empresas</h2>
+        <label>Empresa para editar<select className={field} value={tenantId} onChange={event => setTenantId(event.target.value)}>
+          <option value="">Nova empresa</option>
+          {tenants.map(company => <option key={company.id} value={company.id}>{company.name} ({company.slug})</option>)}
+        </select></label>
+        <form key={JSON.stringify(tenant ?? '')} className="grid gap-3 sm:grid-cols-2" onSubmit={saveTenant}>
+          <label>Nome<input className={field} name="name" defaultValue={tenant?.name} required maxLength={120} /></label>
+          <label>Identificador<input className={field} name="slug" defaultValue={tenant?.slug} required maxLength={63} pattern="[a-z0-9][a-z0-9\-]*" /></label>
+          <label>Subdomínio<input className={field} name="subdomain" defaultValue={tenant?.subdomain ?? ''} placeholder="empresa.exemplo.com.br" /></label>
+          <label>Domínio próprio<input className={field} name="customDomain" defaultValue={tenant?.customDomain ?? ''} /></label>
+          <label>Plano<select className={field} name="planId" required defaultValue={tenant?.planId ?? ''}>
+            <option value="">Selecione</option>
+            {plans.map(item => <option key={item.id} value={item.id}>{item.name}{item.active ? '' : ' (inativo)'}</option>)}
+          </select></label>
+          <label>Assinatura<select className={field} name="status" defaultValue={tenant?.subscriptionStatus ?? 'ACTIVE'}>
+            <option value="ACTIVE">Ativa</option><option value="SUSPENDED">Suspensa</option><option value="CANCELED">Cancelada</option>
+          </select></label>
+          <label>Franquia mensal personalizada<input className={field} name="aiCreditOverride" type="number" min={0} step={1}
+            defaultValue={tenant?.aiCreditOverride ?? ''} placeholder="Usar franquia do plano" /></label>
+          <label className="self-end pb-2"><input name="active" type="checkbox" defaultChecked={tenant?.active ?? true} /> Empresa ativa</label>
+          <fieldset className="col-span-full grid gap-2 sm:grid-cols-3">
+            <legend className="mb-2 font-medium">{tenant ? 'Adicionar administrador' : 'Administrador inicial'}</legend>
+            <label>Nome<input className={field} name="adminName" required={!tenant} /></label>
+            <label>E-mail<input className={field} name="adminEmail" type="email" required={!tenant} /></label>
+            <label>Senha<input className={field} name="adminPassword" type="password" minLength={12} autoComplete="new-password" required={!tenant} /></label>
+          </fieldset>
+          <button className={button} disabled={busy || plans.length === 0}>{tenant ? 'Salvar empresa' : 'Criar empresa'}</button>
+        </form>
+        {tenant?.customDomain && <div className="space-y-2 border-t pt-3">
+          <p>{tenant.customDomainVerified ? 'Domínio verificado.' : 'Aguardando verificação do domínio.'}</p>
+          <p className="break-words text-sm">TXT em <code>_vitazza.{tenant.customDomain}</code> com valor <code>vitazza-tenant={tenant.id}</code></p>
+          <button type="button" className="underline" disabled={busy} onClick={() => void run(async () => {
+            await api.verifyDomain(tenant.id);
+            return 'Domínio verificado.';
+          })}>Verificar DNS</button>
+        </div>}
+        {tenant && <form className="grid gap-2 border-t pt-3 sm:grid-cols-2" onSubmit={grant}>
+          <h3 className="col-span-full font-semibold">Conceder pacote de créditos IA</h3>
+          <label>Créditos<input className={field} name="credits" type="number" min={1} step={1} required /></label>
+          <label>Referência do pacote<input className={field} name="reference" maxLength={120} required placeholder="Número do pedido" /></label>
+          <button className={button} disabled={busy}>Conceder créditos</button>
+        </form>}
+      </section>
+      <section className="vz-module-card space-y-4">
+        <h2 className="vz-module-title">Planos</h2>
+        <label>Plano para editar<select className={field} value={planId} onChange={event => setPlanId(event.target.value)}>
+          <option value="">Novo plano</option>{plans.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select></label>
+        <form key={JSON.stringify(plan ?? '')} onSubmit={savePlan} className="grid gap-3 sm:grid-cols-2">
+          <label>Nome<input className={field} name="name" defaultValue={plan?.name} maxLength={120} required /></label>
+          <label>Identificador<input className={field} name="slug" defaultValue={plan?.slug} maxLength={63} pattern="[a-z0-9][a-z0-9\-]*" required /></label>
+          <label>Mensalidade (R$)<input className={field} name="price" type="number" min={0} step="0.01" defaultValue={plan ? plan.monthlyPriceCents/100 : 0} required /></label>
+          <label>Créditos IA por mês<input className={field} name="monthlyAICredits" type="number" min={0} step={1} defaultValue={plan?.monthlyAICredits ?? 0} required /></label>
+          <label>Máximo de operadores<input className={field} name="maxAgents" type="number" min={0} step={1} defaultValue={plan?.maxAgents ?? ''} placeholder="Sem limite" /></label>
+          <label>Máximo de setores<input className={field} name="maxDepartments" type="number" min={0} step={1} defaultValue={plan?.maxDepartments ?? ''} placeholder="Sem limite" /></label>
+          <label>Máximo de documentos<input className={field} name="maxRagDocuments" type="number" min={0} step={1} defaultValue={plan?.maxRagDocuments ?? ''} placeholder="Sem limite" /></label>
+          <label className="self-end pb-2"><input name="active" type="checkbox" defaultChecked={plan?.active ?? true} /> Plano ativo</label>
+          <fieldset className="col-span-full grid gap-2 sm:grid-cols-2">
+            <legend className="mb-2 font-medium">Recursos incluídos</legend>
+            {(Object.keys(featureLabels) as Array<keyof PlanFeatures>).map(key =>
+              <label key={key}><input name={key} type="checkbox" defaultChecked={plan?.[key] ?? false} /> {featureLabels[key]}</label>)}
+          </fieldset>
+          <button className={button} disabled={busy}>{plan ? 'Salvar plano' : 'Criar plano'}</button>
+        </form>
+      </section>
+    </div>}
+  </main>;
+}

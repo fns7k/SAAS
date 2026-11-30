@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, MapPin } from 'lucide-react';
 import hero from '../../assets/vitazza-folhas-1496t-vd.webp';
 import { Brand } from './Brand';
+import { useBrand } from './TenantBrand';
 
 export function LoginView({ busy, error, onSubmit }: {
   busy: boolean;
@@ -9,6 +10,7 @@ export function LoginView({ busy, error, onSubmit }: {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const [visible, setVisible] = useState(false);
+  const { brand } = useBrand();
   const EyeIcon = visible ? EyeOff : Eye;
 
   return <main className="vz-login">
@@ -37,9 +39,9 @@ export function LoginView({ busy, error, onSubmit }: {
           {busy ? 'Entrando…' : 'Entrar na plataforma'} <ArrowRight size={17} aria-hidden="true" />
         </button>
       </form>
-      <p className="vz-login-foot"><LockKeyhole size={14} aria-hidden="true" /> Acesso da equipe Vitazza</p>
+      <p className="vz-login-foot"><LockKeyhole size={14} aria-hidden="true" /> Equipe {brand.name}</p>
     </section>
-    <figure className="vz-login-visual">
+    {brand.slug === 'vitazza' ? <figure className="vz-login-visual">
       <div className="vz-login-showcase">
         <span className="vz-showcase-kicker">Catálogo Vitazza</span>
         <p className="vz-showcase-title">Mix Ideal</p>
@@ -51,6 +53,6 @@ export function LoginView({ busy, error, onSubmit }: {
         <strong>Centro de mesa Folhas</strong>
         <span><MapPin size={14} aria-hidden="true" /> Mogi das Cruzes, SP</span>
       </figcaption>
-    </figure>
+    </figure> : <div className="vz-login-visual vz-tenant-login-brand"><Brand inverse /></div>}
   </main>;
 }

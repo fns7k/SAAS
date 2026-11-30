@@ -56,7 +56,7 @@ export function FinanceView({ canEdit = true }: { canEdit?: boolean }) {
     setBusy(true);
     try {
       await api.updateBilling({
-        planName: value('planName'), status: value('status'), legalName: value('legalName'),
+        legalName: value('legalName'),
         taxId: value('taxId'), billingEmail: value('billingEmail') || undefined,
         creditBalance: Number(form.get('creditBalance')), creditLimit: Number(form.get('creditLimit')),
       });
@@ -150,12 +150,11 @@ export function FinanceView({ canEdit = true }: { canEdit?: boolean }) {
         </header>
         {editing && canEdit ? <form onSubmit={save} className="p-5" aria-busy={busy}><fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">
           {([
-            ['planName', 'Plano', account.planName, 100], ['legalName', 'Razão social', account.legalName ?? '', 255],
+            ['legalName', 'Razão social', account.legalName ?? '', 255],
             ['taxId', 'CNPJ', account.taxId ?? '', 40], ['billingEmail', 'E-mail financeiro', account.billingEmail ?? '', 254],
           ] as const).map(([name, label, value, limit]) => <label key={name} className="min-w-0 text-xs font-semibold text-[#5d7065]">
-            {label}<input type={name === 'billingEmail' ? 'email' : 'text'} className={input} name={name} defaultValue={value} maxLength={limit} required={name === 'planName'} />
+            {label}<input type={name === 'billingEmail' ? 'email' : 'text'} className={input} name={name} defaultValue={value} maxLength={limit} />
           </label>)}
-          <label className="text-xs font-semibold text-[#5d7065] sm:col-span-2">Status<select name="status" className={input} defaultValue={account.status}><option value="ACTIVE">Ativo</option><option value="PAUSED">Pausado</option><option value="CANCELLED">Cancelado</option></select></label>
           <label className="text-xs font-semibold text-[#5d7065]">Saldo de créditos<input className={input} type="number" min="0" step="0.01" name="creditBalance" defaultValue={account.creditBalance} required /></label>
           <label className="text-xs font-semibold text-[#5d7065]">Limite de créditos<input className={input} type="number" min="0" step="0.01" name="creditLimit" defaultValue={account.creditLimit} required /></label>
           <div className="flex flex-wrap items-center gap-2 pt-2 sm:col-span-2"><button className={primary} disabled={busy}>{busy ? 'Salvando…' : 'Salvar conta'}</button><button type="button" className={secondary} disabled={busy} onClick={() => { setEditing(false); setError(''); }}>Cancelar</button></div>

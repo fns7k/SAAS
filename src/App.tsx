@@ -1,7 +1,7 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { CalendarDays, FlaskConical, LoaderCircle, X } from 'lucide-react';
 import { Navbar, type GeminiStatus } from './components/layout/Navbar';
-import { Sidebar, getView, type NavView } from './components/layout/Sidebar';
+import { Sidebar, getView, viewAvailable, type NavView } from './components/layout/Sidebar';
 import { LoginView } from './components/layout/LoginView';
 import { Modal } from './components/layout/Modal';
 import { InboxView } from './components/inbox/InboxView';
@@ -16,15 +16,19 @@ import { AuditView } from './components/audit/AuditView';
 import { HandoverView } from './components/docs/HandoverView';
 import { CompanyView } from './components/company/CompanyView';
 import { FinanceView } from './components/finance/FinanceView';
-import { api, ApiError } from './api/client';
+import { api, ApiError, type PlanAccess } from './api/client';
 import type { User } from './types';
 import hero from './assets/vitazza-folhas-1496t-vd.webp';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
+import { useBrand } from './components/layout/TenantBrand';
+import { MasterView } from './components/platform/MasterView';
 
 const checkingAI: GeminiStatus = { label: 'Gemini', detail: 'Consultando status da IA', state: 'unknown' };
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' });
 
 export default function App() {
+  const { brand } = useBrand();
+  const master = ['/master','/dev'].includes(location.pathname.replace(/\/$/,''));
   const [view, setView] = useState<NavView>('inbox');
   const [user, setUser] = useState<User | null>();
   const [users, setUsers] = useState<User[]>([]);
@@ -35,6 +39,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [plan,setPlan] = useState<PlanAccess|null>();
 
   useEffect(() => {
     api.me().then(setUser).catch(err => {
@@ -45,7 +50,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || master) return;
     let current = true;
     let inFlight = false;
     api.getUsers().then(data => { if (current) setUsers(data); }).catch(() => {});
@@ -53,8 +58,11 @@ export default function App() {
       if (inFlight) return;
       inFlight = true;
       try {
-        const [queue, health] = await Promise.allSettled([api.getConversations({ status: 'WAITING_FOR_HUMAN' }), api.getHealth()]);
+        const [queue, health, contract] = await Promise.allSettled([
+          api.getConversations({ status: 'WAITING_FOR_HUMAN' }), api.getHealth(), api.getPlan(),
+        ]);
         if (!current) return;
+        if (contract.status === 'fulfilled') setPlan(contract.value);
         if (queue.status === 'fulfilled') setWaiting(queue.value.length);
         else {
           setWaiting(undefined);
@@ -70,7 +78,7 @@ export default function App() {
     void refresh();
     const timer = setInterval(refresh, pollMs);
     return () => { current = false; clearInterval(timer); };
-  }, [user, pollMs]);
+  }, [user, pollMs, master]);
 
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 1024px)');
@@ -90,6 +98,8 @@ export default function App() {
 
   if (user === undefined) return <p className="vz-session-loading" role="status"><LoaderCircle size={20} className="animate-spin" /> Verificando sessão…</p>;
   if (!user) return <LoginView onSubmit={login} busy={busy} error={error} />;
+  if (master) return user.platformAdmin ? <MasterView onLogout={async () => { await api.logout(); setUser(null); }} />
+    : <main className="vz-module-card m-6"><p role="alert">O Painel Dev é restrito à administração da plataforma.</p><a href="/" className="underline">Voltar ao atendimento</a></main>;
 
   const pages = {
     inbox: <InboxView currentUser={user} users={users} pollMs={pollMs} />,
@@ -97,13 +107,15 @@ export default function App() {
     dashboard: <DashboardView />,
     knowledge: <KnowledgeView canEdit={user.role === 'ADMIN' || user.role === 'SUPERVISOR'} />,
     catalog: <CatalogView canEdit={user.role === 'ADMIN' || user.role === 'SUPERVISOR'} />,
-    'ai-config': <AIConfigView />,
+    'ai-config': <AIConfigView canManageCredits={user.role === 'ADMIN'} />,
     integrations: <IntegrationsView canConfigure={user.role === 'ADMIN'} />,
     privacy: <PrivacyView currentUser={user} />,
     audit: <AuditView />,
-    handover: <HandoverView currentUser={user} users={users} onUserCreated={profile => setUsers(previous => [...previous, profile])} />,
-    company: <CompanyView canEdit={user.role === 'ADMIN' || user.role === 'SUPERVISOR'} />,
-    finance: <FinanceView canEdit={user.role === 'ADMIN'} />,
+    handover: <HandoverView currentUser={user} users={users} deliveriesAvailable={Boolean(plan?.orderManagement)}
+      internalAvailable={Boolean(plan?.internalDepartments)}
+      onUserCreated={profile => setUsers(previous => [...previous.filter(item => item.id !== profile.id), ...(profile.isActive ? [profile] : [])])} />,
+    company: <CompanyView canEdit={Boolean(user.permissions?.['company.write'])} administrator={user.role === 'ADMIN'} plan={plan} />,
+    finance: <FinanceView canEdit={Boolean(user.permissions?.['billing.write'])} />,
     contacts: <WorkspaceView moduleId="contacts" />,
     tickets: <WorkspaceView moduleId="tickets" />,
     calls: <WorkspaceView moduleId="calls" />,
@@ -125,7 +137,8 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }
 
-  const navProps = { currentView: view, currentRole: user.role, waitingCount: waiting, onNavigate: navigate };
+  const navProps = { currentView: view, currentRole: user.role, waitingCount: waiting, onNavigate: navigate, plan,
+    platformAdmin:user.platformAdmin,permissions:user.permissions };
   const page = getView(view);
   const inbox = view === 'inbox';
 
@@ -139,24 +152,24 @@ export default function App() {
       <Navbar currentUser={user} currentView={view} aiStatus={aiStatus} waiting={waiting}
         onOpenMenu={() => setMenuOpen(true)} onQueue={() => navigate('inbox')}
         onNavigate={navigate}
-        onOpenWidgetModal={() => setWidget(true)} onLogout={async () => {
+        onOpenWidgetModal={plan?.siteChat ? () => setWidget(true) : undefined} onLogout={async () => {
       try { await api.logout(); setUser(null); setView('inbox'); setWidget(false); setUsers([]); setWaiting(undefined); setAIStatus(checkingAI); setError(''); }
       catch (err) { setError(err instanceof Error ? err.message : String(err)); }
       }} />
       <main className="vz-main" id="main-content">
         {error && <p role="alert" className="vz-feedback">{error}</p>}
         <header className={inbox ? 'vz-page-heading vz-inbox-hero' : 'vz-page-heading'}>
-          {inbox && <img src={hero} alt="" width={1200} height={800} />}
+          {inbox && brand.slug === 'vitazza' && <img src={hero} alt="" width={1200} height={800} />}
           <div className="vz-heading-copy">
             {inbox && <p className="vz-heading-date"><CalendarDays size={14} aria-hidden="true" /> {dateFormat.format(new Date())}</p>}
             <h1>{page.title}</h1>
             <p>{page.description}</p>
           </div>
         </header>
-        <div className="vz-page-content" data-view={view}>{pages[view]}</div>
+        <div className="vz-page-content" data-view={view}>{viewAvailable(view,plan) ? pages[view] : <p className="vz-module-card">Recurso indisponível no plano contratado.</p>}</div>
       </main>
     </div>
-    {widget && <Modal label="Simular Widget do Site" className="vz-widget-modal" onClose={() => setWidget(false)}>
+    {widget && plan?.siteChat && <Modal label="Simular Widget do Site" className="vz-widget-modal" onClose={() => setWidget(false)}>
       <header>
         <h2><FlaskConical size={18} aria-hidden="true" /> Simulador do Widget</h2>
         <button type="button" className="vz-icon-button" aria-label="Fechar simulador" onClick={() => setWidget(false)}><X size={20} aria-hidden="true" /></button>

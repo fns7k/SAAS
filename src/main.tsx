@@ -5,6 +5,7 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/plus-jakarta-sans';
 import './index.css';
 import { WidgetSimulator } from './components/widget/WidgetSimulator';
+import { TenantBrand } from './components/layout/TenantBrand';
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
   state: { error: string | null } = { error: null };
@@ -62,4 +63,7 @@ window.addEventListener('unhandledrejection', event => {
   showStartupError(message);
 });
 
-createRoot(rootElement).render(<AppErrorBoundary>{location.pathname === '/widget' ? <WidgetSimulator embedded /> : <App />}</AppErrorBoundary>);
+const embedded = location.pathname === '/widget';
+createRoot(rootElement).render(<AppErrorBoundary><TenantBrand embedded={embedded}>
+  {embedded ? <WidgetSimulator embedded /> : <App />}
+</TenantBrand></AppErrorBoundary>);

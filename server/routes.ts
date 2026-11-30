@@ -1,18 +1,21 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { currentUser, HttpError, login, logout, passwordHash, requireStaff, userColumns } from './auth';
-import { audit, getAIConfig, one, query, rows, transaction } from './db';
+import { cookieToken, currentUser, HttpError, login, logout, passwordHash, requireStaff, userColumns } from './auth';
+import { audit, getAIConfig, one, query, rows, tenantId, transaction, vitazzaTenantId, withoutTenant } from './db';
 import * as conversations from './conversations';
 import * as catalog from './catalog';
 import * as operations from './operations';
-import { channelEnabled, channels, listIntegrations, testConnection, verifyMetaSignature, sendWhatsApp, sendWhatsAppTemplate, requestPhoneCall, listMetaTemplates } from './integrations';
+import { channelEnabled, channels, listIntegrations, testConnection, verifyMetaSignature, sendWhatsApp, sendWhatsAppTemplate, requestPhoneCall, listMetaTemplates, metaSettings } from './integrations';
 import { geminiService } from './gemini';
+import { getAICredits, grantAICredits, setAIFallbackMessage } from './ai-credits';
 import { ragService } from './rag';
 import * as company from './company';
+import * as platform from './platform';
+import { checkPlanLimit, getBranding, getPlan, isPlatformAdministrator, legacyEnv, requirePlanFeature, type PlanFeature } from './tenancy';
 import type { User } from './types';
 
-export const apiRouter = Router();
+export const apiRouter = Router({caseSensitive:true});
 const staffRoles: User['role'][] = ['ADMIN','SUPERVISOR','AGENT'];
 const manager: User['role'][] = ['ADMIN','SUPERVISOR'];
 const compliance: User['role'][] = ['ADMIN','SUPERVISOR','AUDITOR'];
@@ -34,11 +37,57 @@ const email = z.email().max(255);
 const uuid = z.uuid();
 const messageText = trim(8000);
 const consentVersion = () => process.env.WIDGET_PRIVACY_VERSION || '1';
-const widgetToken = (req: Request) => req.get('X-Widget-Token');
+const widgetCookieName = () => 'vitazza_chat_' + tenantId();
+const widgetCookieToken = (req: Request) => cookieToken(req,widgetCookieName());
+const widgetToken = (req: Request) => req.get('X-Widget-Token') || widgetCookieToken(req);
+function widgetCookieOptions() {
+  const secure = process.env.COOKIE_SECURE === 'true';
+  return { httpOnly:true, secure, partitioned:secure, sameSite:secure ? 'none' as const : 'lax' as const, path:'/' };
+}
 const json = <T>(schema: z.ZodType<T>, req: Request) => schema.parse(req.body ?? {});
 
-apiRouter.get('/channel-status',route(async(req,res)=>{await requireStaff(req,staffRoles);const configured={WHATSAPP:Boolean(process.env.WHATSAPP_ACCESS_TOKEN&&process.env.WHATSAPP_PHONE_NUMBER_ID),MESSENGER:Boolean(process.env.MESSENGER_PAGE_TOKEN),INSTAGRAM:Boolean(process.env.INSTAGRAM_ACCESS_TOKEN),TELEGRAM:Boolean(process.env.TELEGRAM_BOT_TOKEN),EMAIL:Boolean(process.env.SMTP_URL),WIDGET:true};const db=await rows<{channel:string;enabled:boolean;lastCheckOk:boolean|null}>(`SELECT channel,enabled,last_check_ok AS "lastCheckOk" FROM channel_connections`);const counts=await rows<{channel:string;active:number;total:number}>(`SELECT CASE channel WHEN 'WHATSAPP' THEN 'WHATSAPP' WHEN 'EMAIL' THEN 'EMAIL' WHEN 'WIDGET' THEN 'WIDGET' ELSE 'OTHER' END channel,count(*) FILTER(WHERE status NOT IN ('RESOLVED','CLOSED'))::int active,count(*)::int total FROM conversations GROUP BY 1`);const list=Object.entries(configured).map(([name,isConfigured])=>{const state=db.find(row=>row.channel===name.toLowerCase());const count=counts.find(row=>row.channel===name);const enabled=state?.enabled??(name==='WIDGET');return {channel:name,enabled,configured:isConfigured,connected:isConfigured&&enabled&&(state?.lastCheckOk??(name==='WIDGET')),active:count?.active||0,total:count?.total||0};});res.json(list);}));
-apiRouter.get('/account',route(async(req,res)=>{const actor=await requireStaff(req);const companyConfig=await company.getCompany();const account=await one<{id:string;name:string}>(`SELECT id,name FROM organizations WHERE id IN(SELECT organization_id FROM user_organizations WHERE user_id=$1) ORDER BY created_at LIMIT 1`,[actor.id]);res.json({name:account?.name||companyConfig.displayName,id:account?.id||'local-vitazza',canSwitch:actor.role==='ADMIN'});}));
+apiRouter.use((req, _res, next) => {
+  let pathname: string;
+  try { pathname = decodeURIComponent(req.path); }
+  catch { return next(new HttpError(400,'Caminho inválido.')); }
+  let feature: PlanFeature | undefined;
+  if (/^\/deliveries(?:\/|$)/.test(pathname)) feature = 'orderManagement';
+  if (/^\/(?:reports|audit-logs|workspace\/(?:analytics|monitor|funnels))(?:\/|$)/.test(pathname)) feature = 'advancedReports';
+  if (/^\/(?:integrations\/whatsapp|campaign-dispatch|workspace\/(?:campaigns|templates|campaign-dispatch))(?:\/|$)/.test(pathname)) feature = 'whatsappMeta';
+  if (/^\/ai\/(config|simulate)(?:\/|$)/.test(pathname)) feature = 'geminiAI';
+  if (!feature) return next();
+  void requirePlanFeature(feature).then(() => next(), next);
+});
+
+apiRouter.get('/channel-status',route(async(req,res)=>{
+  const actor = await requireStaff(req,staffRoles);
+  const sections = await conversations.agentDepartments(actor);
+  const integrations = await listIntegrations();
+  const configured = {
+    WHATSAPP:integrations.some(item=>item.channel==='whatsapp' && item.available && item.configured),
+    MESSENGER:Boolean(legacyEnv('MESSENGER_PAGE_TOKEN')), INSTAGRAM:Boolean(legacyEnv('INSTAGRAM_ACCESS_TOKEN')),
+    TELEGRAM:Boolean(legacyEnv('TELEGRAM_BOT_TOKEN')), EMAIL:Boolean(legacyEnv('SMTP_URL')),
+    WIDGET:Boolean((await getPlan())?.siteChat),
+  };
+  const db = await rows<{channel:string;enabled:boolean;lastCheckOk:boolean|null}>(
+    'SELECT channel,enabled,last_check_ok AS "lastCheckOk" FROM channel_connections');
+  const counts = await rows<{channel:string;active:number;total:number}>(`SELECT channel,count(*) FILTER(WHERE status NOT IN ('RESOLVED','CLOSED'))::int active,count(*)::int total
+    FROM conversations WHERE $1::text[] IS NULL OR department=ANY($1) GROUP BY channel`, [sections]);
+  res.json(Object.entries(configured).map(([name,isConfigured])=>{
+    const state = db.find(row=>row.channel===name.toLowerCase());
+    const provider = integrations.find(item=>item.channel===name.toLowerCase());
+    const count = counts.find(row=>row.channel===name);
+    const enabled = provider?.enabled ?? state?.enabled ?? false;
+    return { channel:name,enabled,configured:isConfigured,
+      connected:isConfigured && enabled && (provider?.testOk ?? state?.lastCheckOk ?? name==='WIDGET'),
+      active:count?.active ?? 0,total:count?.total ?? 0 };
+  }));
+}));
+apiRouter.get('/account',route(async(req,res)=>{
+  await requireStaff(req);
+  const brand = await getBranding();
+  res.json({name:brand.name,id:brand.id,canSwitch:false});
+}));
 apiRouter.get('/webhooks',route(async(req,res)=>{await requirePermission(req,'integrations.read');res.json(await rows(`SELECT id,name,url,events,enabled,created_at AS "createdAt",updated_at AS "updatedAt" FROM outbound_webhooks ORDER BY created_at DESC`));}));
 apiRouter.get('/webhooks/events',route(async(req,res)=>{await requirePermission(req,'integrations.read');res.json(await rows(`SELECT id,webhook_id AS "webhookId",event_type AS "eventType",status,response_code AS "responseCode",error,attempts,created_at AS "createdAt",delivered_at AS "deliveredAt" FROM webhook_events ORDER BY created_at DESC LIMIT 200`));}));
 apiRouter.post('/webhooks',route(async(req,res)=>{const actor=await requirePermission(req,'integrations.write');const d=json(z.object({name:trim(120),url:z.url({protocol:/^https$/}),secret:trim(200),events:z.array(trim(80)).max(30)}),req);const row=await one(`INSERT INTO outbound_webhooks(name,url,secret,events,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,name,url,events,enabled,created_at AS "createdAt"`,[d.name,d.url,d.secret,d.events,actor.id]);await audit('WEBHOOK_CREATED','WEBHOOK',actor,row?.id);res.status(201).json(row);}));
@@ -61,11 +110,23 @@ apiRouter.get('/workspace/:module', route(async (req, res) => {
   const actor = await requireStaff(req, staffRoles);
   const moduleName = req.params.module;
   if (moduleName === 'contacts') {
-    const contacts = await rows(`SELECT c.id,c.name,c.email,c.phone,c.blocked_at AS "blockedAt",c.created_at AS "createdAt",coalesce((SELECT json_agg(json_build_object('id',w.id,'name',w.name)) FROM contact_wallet_members m JOIN contact_wallets w ON w.id=m.wallet_id WHERE m.contact_id=c.id),'[]') wallets,coalesce((SELECT json_agg(json_build_object('id',t.id,'name',t.name,'color',t.color)) FROM contact_tag_links l JOIN contact_tags t ON t.id=l.tag_id WHERE l.contact_id=c.id),'[]') tags FROM contacts c ORDER BY c.created_at DESC LIMIT 500`);
-    return res.json(contacts.map(c => actor.role === 'ADMIN' || actor.role === 'SUPERVISOR' ? c : { ...c, email: c.email ? '••••••' : null, phone: c.phone ? '••••••' : null }));
+    const sectors = await conversations.agentDepartments(actor);
+    const contacts = await rows(`SELECT c.id,c.name,c.email,c.phone,c.blocked_at AS "blockedAt",c.created_at AS "createdAt",
+      coalesce((SELECT json_agg(json_build_object('id',w.id,'name',w.name)) FROM contact_wallet_members m JOIN contact_wallets w ON w.id=m.wallet_id WHERE m.contact_id=c.id),'[]') wallets,
+      coalesce((SELECT json_agg(json_build_object('id',t.id,'name',t.name,'color',t.color)) FROM contact_tag_links l JOIN contact_tags t ON t.id=l.tag_id WHERE l.contact_id=c.id),'[]') tags
+      FROM contacts c WHERE $1::text[] IS NULL OR EXISTS (SELECT 1 FROM conversations v WHERE v.contact_id=c.id AND v.department=ANY($1))
+      ORDER BY c.created_at DESC LIMIT 500`, [sectors]);
+    const sensitive = await can(actor,'contacts.read_sensitive');
+    return res.json(contacts.map(c => sensitive ? c : { ...c, email: c.email ? '••••••' : null, phone: c.phone ? '••••••' : null }));
   }
-  if (moduleName === 'tickets') return res.json(await rows(`SELECT t.*, 'conv-'||c.id AS "conversationId", p.name AS "contactName" FROM conversation_tickets t JOIN conversations c ON c.id=t.conversation_id JOIN contacts p ON p.id=c.contact_id WHERE $1::text<>'AGENT' OR c.department=$2 OR c.assigned_user_id=$3 ORDER BY t.updated_at DESC LIMIT 500`, [actor.role, actor.department, actor.id]));
-  if (moduleName === 'calls') return res.json(await rows('SELECT * FROM phone_calls ORDER BY created_at DESC LIMIT 200'));
+  if (moduleName === 'tickets') return res.json(await rows(`SELECT t.*, 'conv-'||c.id AS "conversationId", p.name AS "contactName"
+    FROM conversation_tickets t JOIN conversations c ON c.id=t.conversation_id LEFT JOIN contacts p ON p.id=c.contact_id
+    WHERE $1::text[] IS NULL OR t.department=ANY($1) ORDER BY t.updated_at DESC LIMIT 500`, [await conversations.agentDepartments(actor)]));
+  if (moduleName === 'calls') return res.json(await rows(`SELECT p.* FROM phone_calls p
+    WHERE $1::text[] IS NULL OR EXISTS(SELECT 1 FROM conversations c WHERE c.id=p.conversation_id AND c.department=ANY($1))
+    ORDER BY p.created_at DESC LIMIT 200`, [await conversations.agentDepartments(actor)]));
+  if (['webhooks','webhook-events','api-keys'].includes(moduleName)) await requirePermission(req,'integrations.read');
+  if (['funnels','monitor','analytics'].includes(moduleName)) await requireStaff(req,manager);
   if (moduleName === 'webhooks') return res.json(await rows(`SELECT id,name,url,events,enabled,created_at AS "createdAt" FROM outbound_webhooks ORDER BY created_at DESC`));
   if (moduleName === 'webhook-events') return res.json(await rows(`SELECT id,webhook_id AS "webhookId",event_type AS "eventType",status,response_code AS "responseCode",error,attempts,created_at AS "createdAt" FROM webhook_events ORDER BY created_at DESC LIMIT 200`));
   if (moduleName === 'api-keys') return res.json(await rows(`SELECT id,label,token_prefix AS "tokenPrefix",scopes,expires_at AS "expiresAt",revoked_at AS "revokedAt",created_at AS "createdAt" FROM integration_api_keys ORDER BY created_at DESC`));
@@ -107,7 +168,7 @@ apiRouter.patch('/workspace/:module/:id', route(async (req,res)=>{
 apiRouter.delete('/workspace/:module/:id', route(async (req,res)=>{ const actor=await requireStaff(req,manager); const id=uuid.parse(req.params.id); const moduleName=req.params.module; const config={wallets:'contact_wallets',tags:'contact_tags',replies:'quick_replies',templates:'whatsapp_templates',automations:'automation_rules',campaigns:'whatsapp_campaigns'} as const; const table=config[moduleName as keyof typeof config]; if(!table)throw new HttpError(400,'Este módulo não permite exclusão.'); const removed=await query(`DELETE FROM ${table} WHERE id=$1`,[id]); if(!removed.rowCount)throw new HttpError(404,'Registro não encontrado.'); await audit('WORKSPACE_RECORD_DELETED',moduleName.toUpperCase(),actor,id); res.json({success:true}); }));
 apiRouter.post('/workspace/contacts/:id/relations',route(async(req,res)=>{const actor=await requireStaff(req,manager);const contactId=uuid.parse(req.params.id);const d=json(z.object({walletId:uuid.nullish(),tagId:uuid.nullish()}),req);if(!await one('SELECT id FROM contacts WHERE id=$1',[contactId]))throw new HttpError(404,'Contato não encontrado.');if(d.walletId)await query('INSERT INTO contact_wallet_members(contact_id,wallet_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[contactId,d.walletId]);if(d.tagId)await query('INSERT INTO contact_tag_links(contact_id,tag_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[contactId,d.tagId]);await audit('CONTACT_RELATION_ADDED','CONTACT',actor,contactId,d);res.json({success:true});}));
 apiRouter.post('/workspace/campaigns/:id/dispatch',route(async(req,res)=>{const actor=await requireStaff(req,manager);if(!await channelEnabled('whatsapp'))throw new HttpError(409,'Ative o canal WhatsApp antes do disparo.');const campaignId=uuid.parse(req.params.id);const campaign=await one<{id:string;template_id:string|null;segment:Record<string,unknown>;status:string}>(`SELECT id,template_id,segment,status FROM whatsapp_campaigns WHERE id=$1`,[campaignId]);if(!campaign)throw new HttpError(404,'Campanha não encontrada.');if(!campaign.template_id)throw new HttpError(409,'Associe um template aprovado à campanha antes de disparar.');const template=await one<{body:string;provider_status:string}>(`SELECT body,provider_status FROM whatsapp_templates WHERE id=$1`,[campaign.template_id]);if(!template||template.provider_status!=='APPROVED')throw new HttpError(409,'O template precisa estar aprovado pela Meta.');const audience=await rows<{id:string;phone:string;name:string}>(`SELECT c.id,c.phone,c.name FROM contacts c WHERE c.phone IS NOT NULL AND c.blocked_at IS NULL AND ($1::text IS NULL OR EXISTS(SELECT 1 FROM contact_wallet_members m WHERE m.contact_id=c.id AND m.wallet_id=$1::uuid)) AND ($2::text IS NULL OR EXISTS(SELECT 1 FROM contact_tag_links t WHERE t.contact_id=c.id AND t.tag_id=$2::uuid)) ORDER BY c.id LIMIT 500`,[typeof campaign.segment.walletId==='string'?campaign.segment.walletId:null,typeof campaign.segment.tagId==='string'?campaign.segment.tagId:null]);await query(`UPDATE whatsapp_campaigns SET status='RUNNING' WHERE id=$1`,[campaignId]);let sent=0,failed=0;for(const contact of audience){await query(`INSERT INTO campaign_deliveries(campaign_id,contact_id,status) VALUES($1,$2,'PENDING') ON CONFLICT DO NOTHING`,[campaignId,contact.id]);try{await sendWhatsApp(contact.phone,template.body.replaceAll('{{nome}}',contact.name));await query(`UPDATE campaign_deliveries SET status='SENT',sent_at=now(),updated_at=now() WHERE campaign_id=$1 AND contact_id=$2`,[campaignId,contact.id]);sent++;}catch(error){await query(`UPDATE campaign_deliveries SET status='FAILED',error=$3,updated_at=now() WHERE campaign_id=$1 AND contact_id=$2`,[campaignId,contact.id,error instanceof Error?error.message.slice(0,300):'Falha no envio']);failed++;}}await query(`UPDATE whatsapp_campaigns SET status='COMPLETED' WHERE id=$1`,[campaignId]);await audit('WHATSAPP_CAMPAIGN_DISPATCHED','CAMPAIGN',actor,campaignId,{recipients:audience.length,sent,failed});res.json({recipients:audience.length,sent,failed});}));
-apiRouter.post('/workspace/templates/sync',route(async(req,res)=>{const actor=await requireStaff(req,manager);const result=await listMetaTemplates();let synced=0;for(const item of result.data){const body=item.components.find(component=>component.type==='BODY')?.text||item.name;await query(`INSERT INTO whatsapp_templates(name,language,category,provider_status,body) VALUES($1,$2,$3,$4,$5) ON CONFLICT(name) DO UPDATE SET language=excluded.language,category=excluded.category,provider_status=excluded.provider_status,body=excluded.body,updated_at=now()`,[item.name,item.language,item.category,item.status,body]);synced++;}await audit('WHATSAPP_TEMPLATES_SYNCED','INTEGRATION',actor,undefined,{count:synced});res.json({synced});}));
+apiRouter.post('/workspace/templates/sync',route(async(req,res)=>{const actor=await requireStaff(req,manager);const result=await listMetaTemplates();let synced=0;for(const item of result.data){const body=item.components.find(component=>component.type==='BODY')?.text||item.name;await query(`INSERT INTO whatsapp_templates(name,language,category,provider_status,body) VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id,name) DO UPDATE SET language=excluded.language,category=excluded.category,provider_status=excluded.provider_status,body=excluded.body,updated_at=now()`,[item.name,item.language,item.category,item.status,body]);synced++;}await audit('WHATSAPP_TEMPLATES_SYNCED','INTEGRATION',actor,undefined,{count:synced});res.json({synced});}));
 apiRouter.post('/workspace/campaign-dispatch',route(async(req,res)=>{const actor=await requireStaff(req,manager);const id=uuid.parse(json(z.object({campaignId:uuid}),req).campaignId);const campaign=await one<{template_id:string|null;segment:Record<string,unknown>}>(`SELECT template_id,segment FROM whatsapp_campaigns WHERE id=$1`,[id]);if(!campaign)throw new HttpError(404,'Campanha não encontrada.');if(!campaign.template_id)throw new HttpError(409,'Associe um template aprovado antes de disparar.');const template=await one<{name:string;language:string;provider_status:string}>(`SELECT name,language,provider_status FROM whatsapp_templates WHERE id=$1`,[campaign.template_id]);if(!template||template.provider_status!=='APPROVED')throw new HttpError(409,'Template ainda não aprovado pela Meta.');const contacts=await rows<{id:string;phone:string;name:string}>(`SELECT c.id,c.phone,c.name FROM contacts c WHERE c.phone IS NOT NULL AND c.blocked_at IS NULL AND ($1::text IS NULL OR EXISTS(SELECT 1 FROM contact_wallet_members m WHERE m.contact_id=c.id AND m.wallet_id=$1::uuid)) AND ($2::text IS NULL OR EXISTS(SELECT 1 FROM contact_tag_links t WHERE t.contact_id=c.id AND t.tag_id=$2::uuid)) ORDER BY c.id LIMIT 500`,[typeof campaign.segment.walletId==='string'?campaign.segment.walletId:null,typeof campaign.segment.tagId==='string'?campaign.segment.tagId:null]);let sent=0,failed=0;for(const c of contacts){await query(`INSERT INTO campaign_deliveries(campaign_id,contact_id,status) VALUES($1,$2,'PENDING') ON CONFLICT DO NOTHING`,[id,c.id]);try{await sendWhatsAppTemplate(c.phone,template.name,template.language,c.name);await query(`UPDATE campaign_deliveries SET status='SENT',sent_at=now(),updated_at=now() WHERE campaign_id=$1 AND contact_id=$2`,[id,c.id]);sent++;}catch{await query(`UPDATE campaign_deliveries SET status='FAILED',updated_at=now() WHERE campaign_id=$1 AND contact_id=$2`,[id,c.id]);failed++;}}await query(`UPDATE whatsapp_campaigns SET status=$2,updated_at=now() WHERE id=$1`,[id,failed?'FAILED':'COMPLETED']);await audit('WHATSAPP_CAMPAIGN_DISPATCHED','CAMPAIGN',actor,id,{recipients:contacts.length,sent,failed});res.json({recipients:contacts.length,sent,failed});}));
 apiRouter.patch('/workspace/campaigns/:id/template',route(async(req,res)=>{const actor=await requireStaff(req,manager);const campaignId=uuid.parse(req.params.id);const d=json(z.object({templateId:uuid,segment:z.record(z.string(),z.unknown()).optional()}),req);const template=await one('SELECT id FROM whatsapp_templates WHERE id=$1 AND provider_status=$2',[d.templateId,'APPROVED']);if(!template)throw new HttpError(409,'Selecione um template aprovado.');const row=await one(`UPDATE whatsapp_campaigns SET template_id=$1,segment=coalesce($2,segment),updated_at=now() WHERE id=$3 RETURNING *`,[d.templateId,d.segment||null,campaignId]);if(!row)throw new HttpError(404,'Campanha não encontrada.');await audit('CAMPAIGN_CONFIGURED','CAMPAIGN',actor,campaignId);res.json(row);}));
 apiRouter.post('/campaign-dispatch',route(async(req,res)=>{const actor=await requireStaff(req,manager);const id=uuid.parse(json(z.object({campaignId:uuid}),req).campaignId);const campaign=await one<{template_id:string|null;segment:Record<string,unknown>}>(`SELECT template_id,segment FROM whatsapp_campaigns WHERE id=$1`,[id]);if(!campaign)throw new HttpError(404,'Campanha não encontrada.');if(!campaign.template_id)throw new HttpError(409,'Associe um template aprovado antes de disparar.');const template=await one<{name:string;language:string;provider_status:string}>(`SELECT name,language,provider_status FROM whatsapp_templates WHERE id=$1`,[campaign.template_id]);if(!template||template.provider_status!=='APPROVED')throw new HttpError(409,'Template ainda não aprovado pela Meta.');res.status(501).json({error:'Disparo disponível após homologar credenciais Meta.'});await audit('CAMPAIGN_DISPATCH_BLOCKED','CAMPAIGN',actor,id,{reason:'META_NOT_HOMOLOGATED'});}));
@@ -143,7 +204,7 @@ function limited(max: number, intervalMs: number) {
   }, intervalMs);
   cleanup.unref();
   return (req: Request, res: Response, next: () => void) => {
-    const key = req.ip ?? 'unknown';
+    const key = (tenantId() ?? '') + ':' + (req.ip ?? 'unknown');
     const now = Date.now();
     const previous = attempts.get(key);
     const current = previous && previous.until > now ? previous : { until: now + intervalMs, count: 0 };
@@ -168,14 +229,21 @@ apiRouter.use((req, res, next) => {
 apiRouter.get('/health', route(async (_req, res) => {
   const config = await getAIConfig();
   res.json({ status: 'healthy', database: 'connected', aiModel: config.model,
-    aiStatus: !config.enabled ? 'DISABLED' : process.env.GEMINI_API_KEY ? 'CONFIGURED' : 'MISSING_KEY',
+    aiStatus: !config.enabled || !(await getPlan())?.geminiAI ? 'DISABLED' : process.env.GEMINI_API_KEY ? 'CONFIGURED' : 'MISSING_KEY',
     timestamp: new Date().toISOString() });
 }));
 apiRouter.post('/auth/login', limited(15, 60_000), route(async (req, res) => {
   const data = json(z.object({ email, password: z.string().min(1).max(256) }), req);
-  res.json({ user: await login(data.email, data.password, res) });
+  const user = await login(data.email, data.password, res);
+  res.json({ user: await staffProfile(user) });
 }));
-apiRouter.get('/auth/me', route(async (req, res) => res.json(await requireStaff(req))));
+apiRouter.get('/auth/me', route(async (req, res) => {
+  res.json(await staffProfile(await requireStaff(req)));
+}));
+async function staffProfile(actor:User) {
+  const roles = await one<{permissions:Record<string,boolean>}>('SELECT permissions FROM company_roles WHERE role=$1',[actor.role]);
+  return { ...actor, permissions:roles?.permissions, platformAdmin:await isPlatformAdministrator(actor.id,'platform.tenants.manage') };
+}
 apiRouter.post('/auth/logout', route(async (req, res) => {
   const user = await currentUser(req);
   if (user) await audit('USER_LOGOUT', 'AUTH', user, user.id);
@@ -189,15 +257,132 @@ apiRouter.get('/auth/users', route(async (req, res) => {
 }));
 apiRouter.post('/auth/users', route(async (req, res) => {
   const actor = await requireStaff(req, administrator);
-  const data = json(z.object({ name: trim(255), email, password: z.string().min(12).max(256), department: trim(100),
-    role: z.enum(['ADMIN','SUPERVISOR','AGENT','AUDITOR']) }), req);
+  const data = json(staffInput.extend({ password: z.string().min(12).max(256) }), req);
+  const hash = await passwordHash(data.password);
+  const role = data.role === 'MANAGER' ? 'SUPERVISOR' : data.role;
   const user = await transaction(async () => {
-    const profile = await one<User>(`INSERT INTO users AS u(name,email,password_hash,role,department)
-      VALUES ($1,$2,$3,$4,$5) RETURNING ${userColumns}, false AS "isOnline"`, [data.name, data.email.toLowerCase(), await passwordHash(data.password), data.role, data.department]);
-    await audit('USER_CREATED', 'AUTH', actor, profile?.id, { role: data.role });
+    if (role === 'AGENT' || role === 'SUPERVISOR') await checkPlanLimit('users');
+    const department = await staffDepartment(data.department, data.departmentIds);
+    const profile = await one<User>(`INSERT INTO users AS u(name,email,password_hash,role,department,department_scoped)
+      VALUES ($1,$2,$3,$4,$5,$6) RETURNING ${userColumns}, false AS "isOnline"`,
+      [data.name, data.email.toLowerCase(), hash, role, department, data.departmentIds !== undefined]);
+    await replaceDepartments(profile!.id, department, data.departmentIds);
+    await audit('USER_CREATED', 'AUTH', actor, profile?.id, { role });
     return profile;
   });
   res.status(201).json(user);
+}));
+const staffInput = z.object({ name: trim(255), email, department: trim(100).default('Atendimento Geral'),
+  departmentIds: z.array(uuid).max(100).optional(), role: z.enum(['ADMIN','SUPERVISOR','MANAGER','AGENT','AUDITOR']) });
+
+async function staffDepartment(department: string, ids?: string[]) {
+  if (!ids?.length) return department;
+  const first = await one<{name:string}>('SELECT name FROM departments WHERE id=$1', [ids[0]]);
+  if (!first) throw new HttpError(400, 'Setor inválido.');
+  return first.name;
+}
+
+async function replaceDepartments(userId: string, department: string, ids?: string[]) {
+  await query('DELETE FROM tenant_user_departments WHERE user_id=$1', [userId]);
+  if (!ids) {
+    await query(`INSERT INTO tenant_user_departments(user_id,department_id) SELECT $1,id FROM departments
+      WHERE lower(name)=lower($2) ON CONFLICT DO NOTHING`, [userId,department]);
+    return;
+  }
+  const inserted = await query(`INSERT INTO tenant_user_departments(user_id,department_id)
+    SELECT $1,id FROM departments WHERE id=ANY($2::uuid[])`, [userId,ids]);
+  if (inserted.rowCount !== new Set(ids).size) throw new HttpError(400, 'Setor inválido.');
+}
+
+apiRouter.get('/auth/staff', route(async (req,res) => {
+  await requireStaff(req,administrator);
+  res.json(await rows(`SELECT ${userColumns}, array(SELECT d.department_id FROM tenant_user_departments d WHERE d.user_id=u.id)
+    AS "departmentIds" FROM users u ORDER BY name`));
+}));
+
+apiRouter.put('/auth/users/:id', route(async (req,res) => {
+  const actor = await requireStaff(req,administrator);
+  const id = uuid.parse(req.params.id);
+  if (await isPlatformAdministrator(id,'platform.tenants.manage') && !await isPlatformAdministrator(actor.id,'platform.tenants.manage'))
+    throw new HttpError(403,'Colaborador gerenciado pela administração da plataforma.');
+  const data = json(staffInput.extend({ active: z.boolean(), password: z.string().min(12).max(256).optional() }),req);
+  const role = data.role === 'MANAGER' ? 'SUPERVISOR' : data.role;
+  if (id === actor.id && (!data.active || role !== 'ADMIN')) throw new HttpError(409, 'Sua própria conta precisa continuar ativa como administradora.');
+  const hash = data.password && await passwordHash(data.password);
+  const profile = await transaction(async () => {
+    await one('SELECT id FROM tenants WHERE id=active_tenant_id() FOR NO KEY UPDATE');
+    const before = await one<{role:string;is_active:boolean}>('SELECT role,is_active FROM users WHERE id=$1 FOR UPDATE', [id]);
+    if (!before) throw new HttpError(404, 'Colaborador não encontrado.');
+    if (data.active && ['AGENT','SUPERVISOR'].includes(role) && (!before.is_active || !['AGENT','SUPERVISOR'].includes(before.role)))
+      await checkPlanLimit('users');
+    const department = await staffDepartment(data.department,data.departmentIds);
+    const saved = await one(`UPDATE users AS u SET name=$2,email=$3,role=$4,department=$5,is_active=$6,
+      password_hash=coalesce($7,password_hash),department_scoped=$8 WHERE id=$1 RETURNING ${userColumns}`,
+    [id,data.name,data.email.toLowerCase(),role,department,data.active,hash,data.departmentIds !== undefined]);
+    await replaceDepartments(id,department,data.departmentIds);
+    if (!data.active || hash) await query('DELETE FROM staff_sessions WHERE user_id=$1', [id]);
+    await audit('USER_UPDATED','AUTH',actor,id,{role,active:data.active});
+    return saved;
+  });
+  res.json(profile);
+}));
+
+const color = z.string().regex(/^#[0-9a-f]{6}$/i);
+const brandingAsset = z.preprocess(value => value === '' || value === null ? undefined : value,
+  z.union([z.url({protocol:/^https?$/}).max(2048), z.string().regex(/^\/(?!\/)[a-zA-Z0-9/_?=.-]+$/).max(2048)]).optional());
+const brandingInput = z.object({ name: trim(120), theme: z.enum(['light','dark']), primaryColor: color, secondaryColor: color,
+  logoUrl: brandingAsset, faviconUrl: brandingAsset, privacyUrl:sourceUrl });
+apiRouter.get('/branding', route(async (_req,res) => res.json(await getBranding())));
+apiRouter.get('/plan', route(async (req,res) => {
+  await requireStaff(req);
+  res.json(await getPlan());
+}));
+apiRouter.put('/branding', route(async (req,res) => {
+  const actor = await requireStaff(req,administrator);
+  const data = json(brandingInput,req);
+  res.json(await transaction(async () => {
+    await query(`UPDATE tenants SET display_name=$1,theme=$2,primary_color=$3,secondary_color=$4,
+      logo_url=$5,favicon_url=$6,widget_privacy_url=$7 WHERE id=active_tenant_id()`,
+    [data.name,data.theme,data.primaryColor,data.secondaryColor,data.logoUrl,data.faviconUrl,data.privacyUrl]);
+    await audit('TENANT_BRANDING_UPDATED','TENANT',actor,tenantId());
+    return getBranding();
+  }));
+}));
+apiRouter.get('/company/domains',route(async (req,res) => {
+  await requireStaff(req,administrator);
+  res.json(await platform.companyDomains(tenantId()!));
+}));
+apiRouter.put('/company/domains/custom',route(async (req,res) => {
+  const actor = await requireStaff(req,administrator);
+  const id = tenantId()!;
+  const { host } = json(platform.customDomainInput,req);
+  const domains = await withoutTenant(() => platform.configureCompanyDomain(id,host));
+  await audit('TENANT_CUSTOM_DOMAIN_UPDATED','TENANT',actor,id,{host});
+  res.json(domains);
+}));
+apiRouter.post('/company/domains/custom/verify',route(async (req,res) => {
+  const actor = await requireStaff(req,administrator);
+  const id = tenantId()!;
+  const verified = await withoutTenant(() => platform.verifyCustomDomain(id));
+  await audit('TENANT_CUSTOM_DOMAIN_VERIFIED','TENANT',actor,id);
+  res.json(verified);
+}));
+const adjustablePermissions = ['company.write','billing.read','billing.write','integrations.read','notes.read','notes.write',
+  'contacts.read_sensitive'] as const;
+apiRouter.get('/company/permissions',route(async (req,res) => {
+  await requireStaff(req,administrator);
+  res.json(await rows("SELECT role,permissions FROM company_roles WHERE role IN ('SUPERVISOR','AGENT','AUDITOR') ORDER BY role"));
+}));
+apiRouter.put('/company/permissions/:role',route(async (req,res) => {
+  const actor = await requireStaff(req,administrator);
+  const role = z.enum(['SUPERVISOR','AGENT','AUDITOR']).parse(req.params.role);
+  const values = json(z.partialRecord(z.enum(adjustablePermissions),z.boolean()),req);
+  res.json(await transaction(async () => {
+    const saved = await one(`UPDATE company_roles SET permissions=permissions||$2::jsonb,updated_at=now()
+      WHERE role=$1 RETURNING role,permissions`,[role,values]);
+    await audit('COMPANY_ROLE_UPDATED','COMPANY_ROLE',actor,role,values);
+    return saved;
+  }));
 }));
 
 apiRouter.get('/company', route(async (req,res) => { await requirePermission(req,'company.read'); res.json(await company.getCompany()); }));
@@ -207,8 +392,17 @@ apiRouter.put('/company', route(async (req,res) => {
   res.json(await company.saveCompany(actor,body));
 }));
 apiRouter.get('/company/departments', route(async (req,res)=>{ await requirePermission(req,'company.read'); res.json(await company.listDepartments()); }));
-apiRouter.post('/company/departments', route(async (req,res)=>{ const actor=await requirePermission(req,'company.write'); res.status(201).json(await company.saveDepartment(actor,json(z.object({name:trim(100),parentId:uuid.nullish(),color:z.string().regex(/^#[0-9a-f]{6}$/i).default('#0f766e'),schedule:z.record(z.string(),z.unknown()).optional(),settings:z.record(z.string(),z.unknown()).optional()}),req))); }));
-apiRouter.put('/company/departments/:id', route(async (req,res)=>{ const actor=await requirePermission(req,'company.write'); res.json(await company.saveDepartment(actor,json(z.object({name:trim(100),parentId:uuid.nullish(),color:z.string().regex(/^#[0-9a-f]{6}$/i),schedule:z.record(z.string(),z.unknown()).optional(),settings:z.record(z.string(),z.unknown()).optional()}),req),uuid.parse(req.params.id))); }));
+const departmentInput = z.object({ name:trim(100), parentId:uuid.nullish(), color:color.default('#0f766e'),
+  schedule:z.record(z.string(),z.unknown()).optional(), settings:z.record(z.string(),z.unknown()).optional(),
+  customerVisible:z.boolean().optional(), routingRules:z.array(trim(100)).max(30).optional() });
+apiRouter.post('/company/departments', route(async (req,res)=>{
+  const actor=await requirePermission(req,'company.write');
+  res.status(201).json(await company.saveDepartment(actor,json(departmentInput,req)));
+}));
+apiRouter.put('/company/departments/:id', route(async (req,res)=>{
+  const actor=await requirePermission(req,'company.write');
+  res.json(await company.saveDepartment(actor,json(departmentInput,req),uuid.parse(req.params.id)));
+}));
 apiRouter.delete('/company/departments/:id', route(async (req,res)=>{ await company.deleteDepartment(await requirePermission(req,'company.write'),uuid.parse(req.params.id)); res.json({success:true}); }));
 function companyPayload(table: 'dispositions'|'holidays'|'units', req: Request) {
   if (table === 'dispositions') return json(z.object({name:trim(100),active:z.boolean().default(true)}),req);
@@ -229,10 +423,10 @@ apiRouter.post('/billing/communications', route(async (req,res)=>{ const actor=a
 
 apiRouter.get('/conversations', route(async (req, res) => {
   const actor = await conversationActor(req);
-  const filters = z.object({ status: z.union([statuses,z.enum(['OPEN','DONE'])]).optional(),
+  const filters = z.object({ status: z.union([statuses,z.enum(['OPEN','DONE'])]).optional(), department:trim(100).optional(),
     channel: channel.optional(), search: z.string().max(255).optional() }).parse(req.query);
-  const list = await conversations.listConversations(filters.status, filters.channel, filters.search);
-  const scoped = actor.role === 'AGENT' ? list.filter(item => item.department === actor.department || item.assignedUserId === actor.id) : list;
+  const assignments = await conversations.agentDepartments(actor);
+  const scoped = await conversations.listConversations(filters.status, filters.channel, filters.search, filters.department, assignments);
   const sensitive = await can(actor,'contacts.read_sensitive');
   res.json(scoped.map(item => redactConversation(item, sensitive)));
 }));
@@ -240,12 +434,18 @@ apiRouter.get('/conversations/:id', route(async (req, res) => {
   const actor = await conversationActor(req);
   const id = req.params.id;
   const conversation = await conversations.getConversation(id);
-  if (actor.role === 'AGENT' && conversation.department !== actor.department && conversation.assignedUserId !== actor.id) throw new HttpError(403,'Conversa fora da sua fila.');
+  await conversations.requireDepartment(actor,conversation.department);
   const sensitive = await can(actor,'contacts.read_sensitive');
   const canReadNotes = await can(actor, 'notes.read');
   if (!canReadNotes) await audit('SENSITIVE_ACCESS_REDACTED', 'CONVERSATION', actor, id, { fields: ['internalNotes', 'internalMessages'] });
   res.json({ conversation: redactConversation(conversation,sensitive), messages: await conversations.getMessages(id, canReadNotes),
     internalNotes: canReadNotes ? await conversations.getNotes(id) : [] });
+}));
+apiRouter.post('/conversations/internal',route(async (req,res) => {
+  const actor = await conversationActor(req);
+  await requirePlanFeature('internalDepartments');
+  const input = json(z.object({subject:trim(255),content:messageText,departmentId:uuid}),req);
+  res.status(201).json(await conversations.openInternalCase(actor,input));
 }));
 apiRouter.post('/conversations/:id/messages', route(async (req, res) => {
   const actor = await requireStaff(req, staffRoles);
@@ -276,16 +476,27 @@ apiRouter.post('/conversations/:id/transfer', route(async (req, res) => {
   res.json(await conversations.transferConversation(req.params.id, actor, department, assignedUserId));
 }));
 
-apiRouter.get('/widget/config', route(async (_req, res) => res.json({
-  enabled: await channelEnabled('widget'), consentVersion: consentVersion(), privacyUrl: process.env.WIDGET_PRIVACY_URL,
-  pollMs: Math.max(1500, Math.min(60000, Number(process.env.POLL_INTERVAL_MS) || 5000)),
-})));
+apiRouter.get('/widget/config', route(async (_req, res) => {
+  const branding = await getBranding();
+  const enabled = await channelEnabled('widget');
+  const welcome = await rows<{message_key:string;content:string}>(`SELECT message_key,content FROM company_messages
+    WHERE enabled AND message_key IN ('presentation','start') AND btrim(content)<>''`);
+  res.set('Access-Control-Allow-Origin','*').json({
+    enabled, consentVersion: consentVersion(), privacyUrl: branding.privacyUrl ?? legacyEnv('WIDGET_PRIVACY_URL'),
+    welcome:Object.fromEntries(welcome.map(({message_key,content})=>[message_key,content])),
+    departments:enabled ? await rows("SELECT id,name FROM departments WHERE customer_visible AND coalesce(settings->>'visibleInMenu','true')<>'false' ORDER BY name") : [],
+    branding, pollMs: Math.max(1500, Math.min(60000, Number(process.env.POLL_INTERVAL_MS) || 5000)),
+  });
+}));
 apiRouter.post('/widget/conversations', widgetLimit, route(async (req, res) => {
+  await requirePlanFeature('siteChat');
   if (!await channelEnabled('widget')) throw new HttpError(503, 'O widget está desativado.');
-  const data = json(z.object({ contactName: trim(255), contactEmail: email.optional(), consent: z.literal(true) }), req);
+  const data = json(z.object({ contactName: trim(255), contactEmail: email.optional(), departmentId:uuid.optional(),
+    consent: z.literal(true), remember:z.boolean().optional() }), req);
   const token = randomBytes(32).toString('hex');
   const conversation = await conversations.createConversation({ ...data, channel: 'WIDGET',
     subject: 'Atendimento pelo widget', consentVersion: consentVersion(), token }, await currentUser(req));
+  if (data.remember) res.cookie(widgetCookieName(),token,{...widgetCookieOptions(),maxAge:7*24*60*60*1000});
   res.status(201).json({ conversation: widgetCase(conversation), token });
 }));
 
@@ -294,12 +505,28 @@ function widgetCase(conversation: Awaited<ReturnType<typeof conversations.getCon
   return { id, contactName, status, channel: source, createdAt, lastMessageAt };
 }
 
+apiRouter.get('/widget/session',widgetLimit,route(async (req,res) => {
+  await requirePlanFeature('siteChat');
+  const token = widgetCookieToken(req);
+  const conversation = token && await conversations.restoreWidget(token);
+  if (!conversation) return res.json(null);
+  res.json({conversation:widgetCase(conversation),messages:await conversations.getMessages(conversation.id,false)});
+}));
+
+apiRouter.delete('/widget/session',widgetLimit,route(async (req,res) => {
+  const token = widgetToken(req);
+  if (token && /^[a-f0-9]{64}$/.test(token)) await conversations.revokeWidget(token);
+  res.clearCookie(widgetCookieName(),widgetCookieOptions()).json({ success:true });
+}));
+
 apiRouter.get('/widget/conversations/:id', route(async (req, res) => {
+  await requirePlanFeature('siteChat');
   const id = req.params.id;
   await conversations.verifyWidget(id, widgetToken(req));
   res.json({ conversation: widgetCase(await conversations.getConversation(id)), messages: await conversations.getMessages(id, false) });
 }));
 apiRouter.post('/widget/conversations/:id/messages', widgetLimit, route(async (req, res) => {
+  await requirePlanFeature('siteChat');
   if (!await channelEnabled('widget')) throw new HttpError(503, 'O widget está desativado.');
   const id = req.params.id;
   await conversations.verifyWidget(id, widgetToken(req));
@@ -307,6 +534,7 @@ apiRouter.post('/widget/conversations/:id/messages', widgetLimit, route(async (r
   res.status(201).json(await conversations.receiveCustomer(id, content));
 }));
 apiRouter.post('/widget/conversations/:id/feedback', widgetLimit, route(async (req, res) => {
+  await requirePlanFeature('siteChat');
   const id = req.params.id;
   await conversations.verifyWidget(id, widgetToken(req));
   const { rating, comment } = json(z.object({ rating: z.int().min(0).max(10), comment: optional(4000) }), req);
@@ -335,7 +563,11 @@ apiRouter.post('/knowledge/search', route(async (req, res) => {
 }));
 apiRouter.post('/knowledge', route(async (req, res) => {
   const actor = await requireStaff(req, manager);
-  res.status(201).json(await catalog.saveKnowledge(actor, json(knowledgeInput, req)));
+  const input = json(knowledgeInput, req);
+  res.status(201).json(await transaction(async () => {
+    await checkPlanLimit('knowledge_documents');
+    return catalog.saveKnowledge(actor,input);
+  }));
 }));
 apiRouter.put('/knowledge/:id', route(async (req, res) => {
   const actor = await requireStaff(req, manager);
@@ -400,13 +632,81 @@ apiRouter.put('/ai/config', route(async (req, res) => {
   }));
 }));
 apiRouter.post('/ai/simulate', route(async (req, res) => {
-  await requireStaff(req, manager);
+  const actor = await requireStaff(req, manager);
   const data = json(z.object({ message: messageText }), req);
-  res.json(await geminiService.generateReply(data.message, []));
+  const tenantId = await staffTenantId(actor.id);
+  const {tokensUsed: _usage,...reply} = await geminiService.generateReply(data.message, [], { tenantId, requestId: randomUUID() });
+  res.json(reply);
+}));
+async function staffTenantId(userId: string) {
+  const staff = await one<{ tenant_id: string }>('SELECT tenant_id FROM users WHERE id=$1 AND is_active', [userId]);
+  if (!staff) throw new HttpError(401, 'Entre com sua conta da equipe.');
+  return staff.tenant_id;
+}
+apiRouter.get('/ai/credits', route(async (req, res) => {
+  const actor = await requireStaff(req, administrator);
+  res.json(await getAICredits(await staffTenantId(actor.id)));
+}));
+apiRouter.put('/ai/credits/fallback', route(async (req, res) => {
+  const actor = await requireStaff(req, administrator);
+  const { message } = json(z.object({ message: trim(500) }), req);
+  const tenantId = await staffTenantId(actor.id);
+  res.json(await transaction(async () => {
+    const balance = await setAIFallbackMessage(tenantId, message);
+    await audit('AI_CREDITS_FALLBACK_UPDATED', 'TENANT', actor, tenantId);
+    return balance;
+  }));
+}));
+apiRouter.post('/master/tenants/:tenantId/ai-credit-grants', route(async (req, res) => {
+  const actor = await requirePlatform(req,'platform.ai_credits.grant');
+  const tenantId = uuid.parse(req.params.tenantId);
+  const { credits, reference } = json(z.object({ credits: z.int().min(1).max(2_147_483_647), reference: trim(120) }), req);
+  res.json(await withoutTenant(() => grantAICredits(tenantId, actor.id, credits, reference)));
+}));
+
+async function requirePlatform(req: Request,permission: string) {
+  const actor = await requireStaff(req);
+  if (!await isPlatformAdministrator(actor.id,permission)) throw new HttpError(403, 'Ação restrita à administração da plataforma.');
+  return actor;
+}
+apiRouter.get('/master/tenants',route(async (req,res) => {
+  await requirePlatform(req,'platform.tenants.manage');
+  res.json(await withoutTenant(platform.listTenants));
+}));
+apiRouter.post('/master/tenants',route(async (req,res) => {
+  await requirePlatform(req,'platform.tenants.manage');
+  const data = json(platform.tenantInput,req);
+  res.status(201).json(await withoutTenant(() => platform.saveTenant(data)));
+}));
+apiRouter.put('/master/tenants/:id',route(async (req,res) => {
+  await requirePlatform(req,'platform.tenants.manage');
+  const id = uuid.parse(req.params.id);
+  const data = json(platform.tenantInput,req);
+  res.json(await withoutTenant(() => platform.saveTenant(data,id)));
+}));
+apiRouter.post('/master/tenants/:id/verify-domain',route(async (req,res) => {
+  await requirePlatform(req,'platform.tenants.manage');
+  const id = uuid.parse(req.params.id);
+  res.json(await withoutTenant(() => platform.verifyCustomDomain(id)));
+}));
+apiRouter.get('/master/plans',route(async (req,res) => {
+  await requirePlatform(req,'platform.plans.manage');
+  res.json(await withoutTenant(platform.listPlans));
+}));
+apiRouter.post('/master/plans',route(async (req,res) => {
+  await requirePlatform(req,'platform.plans.manage');
+  const data = json(platform.planInput,req);
+  res.status(201).json(await withoutTenant(() => platform.savePlan(data)));
+}));
+apiRouter.put('/master/plans/:id',route(async (req,res) => {
+  await requirePlatform(req,'platform.plans.manage');
+  const id = uuid.parse(req.params.id);
+  const data = json(platform.planInput,req);
+  res.json(await withoutTenant(() => platform.savePlan(data,id)));
 }));
 
 apiRouter.get('/reports/overview', route(async (req, res) => {
-  await requireStaff(req);
+  await requireStaff(req,compliance);
   const { from, to } = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() })
     .refine(value => !value.from || !value.to || value.from <= value.to, 'Período inválido.').parse(req.query);
   res.json(await operations.metrics(from, to));
@@ -449,7 +749,7 @@ apiRouter.put('/privacy/retention', route(async (req, res) => {
   const actor = await requireStaff(req, administrator);
   const { days } = json(z.object({ days: z.int().min(1).max(3650) }), req);
   await transaction(async () => {
-    await query('INSERT INTO retention_policy(days) VALUES ($1) ON CONFLICT(id) DO UPDATE SET days=excluded.days', [days]);
+    await query('INSERT INTO retention_policy(days) VALUES ($1) ON CONFLICT(tenant_id,id) DO UPDATE SET days=excluded.days', [days]);
     await audit('LGPD_RETENTION_UPDATED', 'PRIVACY', actor, undefined, { days });
   });
   res.json({ days });
@@ -461,47 +761,66 @@ apiRouter.post('/privacy/retention/apply', route(async (req, res) => {
 }));
 
 apiRouter.get('/deliveries', route(async (req, res) => {
-  await requireStaff(req);
-  res.json(await operations.listDeliveries());
+  const actor = await requireStaff(req);
+  res.json(await operations.listDeliveries(await conversations.agentDepartments(actor)));
 }));
 const deliveryInput = z.object({ conversationId: optional(50), orderReference: trim(255), trackingCode: optional(255),
   status: z.enum(['PENDING','DISPATCHED','DELIVERED','ISSUE']) });
 apiRouter.post('/deliveries', route(async (req, res) => {
   const actor = await requireStaff(req, staffRoles);
-  res.status(201).json(await operations.saveDelivery(actor, json(deliveryInput, req)));
+  res.status(201).json(await operations.saveDelivery(actor, json(deliveryInput, req),undefined,await conversations.agentDepartments(actor)));
 }));
 apiRouter.put('/deliveries/:id', route(async (req, res) => {
   const actor = await requireStaff(req, staffRoles);
-  res.json(await operations.saveDelivery(actor, json(deliveryInput, req), uuid.parse(req.params.id)));
+  res.json(await operations.saveDelivery(actor, json(deliveryInput, req), uuid.parse(req.params.id),await conversations.agentDepartments(actor)));
 }));
 
+function requestOrigin(req: Request) {
+  return (req.secure || process.env.COOKIE_SECURE === 'true' ? 'https://' : 'http://') + req.get('Host');
+}
 apiRouter.get('/integrations', route(async (req, res) => {
   await requireStaff(req);
-  res.json(await listIntegrations());
+  res.json(await listIntegrations(requestOrigin(req)));
+}));
+const metaInput = z.object({ version: z.string().regex(/^v\d+\.\d+$/), phoneId:z.string().regex(/^\d{1,32}$/),
+  businessId:z.string().regex(/^\d{1,32}$/).optional(), accessToken:trim(2048), appSecret:trim(512), verifyToken:trim(255) });
+apiRouter.put('/integrations/whatsapp/credentials',route(async (req,res) => {
+  const actor = await requireStaff(req,administrator);
+  const credentials = json(metaInput,req);
+  if (tenantId() !== vitazzaTenantId && credentials.phoneId === process.env.WHATSAPP_PHONE_NUMBER_ID)
+    throw new HttpError(409,'Este número já está vinculado a uma empresa.');
+  await transaction(async () => {
+    await query(`INSERT INTO channel_connections(channel,config) VALUES('whatsapp',$1)
+      ON CONFLICT(tenant_id,channel) DO UPDATE SET config=excluded.config,updated_at=now()`, [credentials]);
+    await audit('META_CREDENTIALS_UPDATED','INTEGRATION',actor,'whatsapp');
+  });
+  res.json(await listIntegrations(requestOrigin(req)));
 }));
 apiRouter.put('/integrations/:channel', route(async (req, res) => {
   const actor = await requireStaff(req, administrator);
   const name = z.enum(channels).parse(req.params.channel);
+  if (name === 'widget') await requirePlanFeature('siteChat');
   const { enabled } = json(z.object({ enabled: z.boolean() }), req);
   await transaction(async () => {
-    await query('INSERT INTO channel_settings(channel,enabled) VALUES ($1,$2) ON CONFLICT(channel) DO UPDATE SET enabled=excluded.enabled', [name, enabled]);
+    await query('INSERT INTO channel_settings(channel,enabled) VALUES ($1,$2) ON CONFLICT(tenant_id,channel) DO UPDATE SET enabled=excluded.enabled', [name, enabled]);
     await audit('CHANNEL_CONFIGURATION_UPDATED', 'INTEGRATION', actor, name, { enabled });
   });
-  res.json(await listIntegrations());
+  res.json(await listIntegrations(requestOrigin(req)));
 }));
 apiRouter.post('/integrations/:channel/test', route(async (req, res) => {
   const actor = await requireStaff(req, administrator);
   const name = z.enum(channels).parse(req.params.channel);
-  const ok = await testConnection(name);
+  if (name === 'widget') await requirePlanFeature('siteChat');
+  const ok = name === 'widget' ? await channelEnabled('widget') : await testConnection(name);
   await transaction(async () => {
     await query(`INSERT INTO channel_settings(channel,enabled,tested_at,test_ok) VALUES ($1,$2,now(),$3)
-      ON CONFLICT(channel) DO UPDATE SET tested_at=now(),test_ok=excluded.test_ok`, [name, await channelEnabled(name), ok]);
+      ON CONFLICT(tenant_id,channel) DO UPDATE SET tested_at=now(),test_ok=excluded.test_ok`, [name, await channelEnabled(name), ok]);
     await audit('CHANNEL_CONNECTION_TESTED', 'INTEGRATION', actor, name, { ok });
   });
-  res.json(await listIntegrations());
+  res.json(await listIntegrations(requestOrigin(req)));
 }));
 apiRouter.get('/integrations/whatsapp/webhook', route(async (req, res) => {
-  const token = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
+  const { verifyToken:token } = await metaSettings();
   if (!token || req.query['hub.mode'] !== 'subscribe' || req.query['hub.verify_token'] !== token ||
     typeof req.query['hub.challenge'] !== 'string') throw new HttpError(403, 'Verificação inválida.');
   res.type('text/plain').send(req.query['hub.challenge']);
@@ -514,15 +833,16 @@ const metaBody = z.object({ entry: z.array(z.object({ changes: z.array(z.object(
 }) })) })) });
 apiRouter.post('/integrations/whatsapp/webhook', route(async (req, res) => {
   const raw = (req as Request & { rawBody?: Buffer }).rawBody;
-  if (!verifyMetaSignature(raw, req.get('X-Hub-Signature-256'))) throw new HttpError(403, 'Assinatura inválida.');
+  const meta = await metaSettings();
+  if (!verifyMetaSignature(meta.appSecret,raw, req.get('X-Hub-Signature-256'))) throw new HttpError(403, 'Assinatura inválida.');
   if (!await channelEnabled('whatsapp')) return res.sendStatus(200);
   const body = json(metaBody, req);
   for (const entry of body.entry) for (const { value } of entry.changes) {
-    if (!process.env.WHATSAPP_PHONE_NUMBER_ID || value.metadata?.phone_number_id !== process.env.WHATSAPP_PHONE_NUMBER_ID) continue;
+    if (!meta.phoneId || value.metadata?.phone_number_id !== meta.phoneId) continue;
     for (const message of value.messages ?? []) {
       if (!message.text) continue;
       const conversation = await transaction(async () => {
-        await query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', ['whatsapp:' + message.from]);
+        await query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [tenantId() + ':whatsapp:' + message.from]);
         if (await one('SELECT 1 FROM messages WHERE external_id=$1', ['whatsapp:' + message.id])) return;
         const active = await one<{ id: string }>(`SELECT c.id FROM conversations c JOIN contacts p ON p.id=c.contact_id
           WHERE c.channel='WHATSAPP' AND p.phone=$1 AND c.status NOT IN ('RESOLVED','CLOSED') ORDER BY c.last_message_at DESC LIMIT 1`, [message.from]);

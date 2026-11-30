@@ -9,6 +9,7 @@ const channelLabels: Record<string, string> = { WIDGET: 'Widget do site', WHATSA
 const reasonLabels: Record<string, string> = {
   USER_REQUESTED: 'Pedido do cliente', LOW_CONFIDENCE: 'Baixa confiança', OUT_OF_SCOPE: 'Fora do escopo',
   COMPLEX_CASE: 'Caso complexo', OFF_HOURS: 'Fora do expediente', AI_UNAVAILABLE: 'IA indisponível',
+  AI_CREDITS_EXHAUSTED: 'Créditos de IA esgotados',
 };
 
 function Breakdown({ title, data, labels, icon: Icon }: {

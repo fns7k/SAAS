@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Building2, CalendarDays, CircleAlert, CircleCheck, Clock3, Globe2, Layers3, MapPin, MessageSquareText, Save, Settings2 } from 'lucide-react';
-import { api } from '../../api/client';
+import { api, type PlanAccess } from '../../api/client';
+import { IdentitySettings, PermissionsSettings } from './IdentitySettings';
 import type { CompanySettings, Department, Holiday, Unit } from '../../types';
 
 const card = 'min-w-0 rounded-2xl border border-[#e0e7e0] bg-white';
@@ -40,7 +41,7 @@ function SwitchField({ name, label, checked }: { name: string; label: string; ch
   </label>;
 }
 
-export function CompanyView({ canEdit = true }: { canEdit?: boolean }) {
+export function CompanyView({ canEdit = true, administrator = false, plan }: { canEdit?: boolean; administrator?:boolean; plan?:PlanAccess|null }) {
   const [data, setData] = useState<CompanyData>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -119,7 +120,7 @@ export function CompanyView({ canEdit = true }: { canEdit?: boolean }) {
   const initials = company.displayName.trim().split(/\s+/).slice(0, 2).map(name => name[0]).join('');
   const displayHolidays = holidays.filter(holiday => holiday.active);
   return <section className="space-y-5">
-    <header className="relative overflow-hidden rounded-2xl bg-[#17392d] px-5 py-6 text-white sm:px-6">
+    <header className="relative overflow-hidden rounded-2xl bg-[var(--brand-primary,#17392d)] px-5 py-6 text-white sm:px-6">
       <div className="pointer-events-none absolute -top-24 -right-14 size-60 rounded-full border border-white/10 ring-[24px] ring-white/5" aria-hidden="true" />
       <div className="relative flex flex-wrap items-center gap-3 sm:gap-4">
         <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl border border-[#7ba592] bg-white/10 font-display text-lg font-bold text-[#d1e8d8] sm:size-14">{initials || <Building2 size={24} />}</span>
@@ -133,6 +134,7 @@ export function CompanyView({ canEdit = true }: { canEdit?: boolean }) {
         </div>
       </div>
     </header>
+    {administrator && <><IdentitySettings plan={plan} /><PermissionsSettings /></>}
     {error && <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"><CircleAlert size={18} />{error}</p>}
     {notice && <p role="status" className="flex items-center gap-2 rounded-xl border border-[#d5e9dc] bg-[#e7f3eb] px-4 py-3 text-sm font-medium text-[#176548]"><CircleCheck size={18} />{notice}</p>}
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.52fr)]">
@@ -184,7 +186,7 @@ export function CompanyView({ canEdit = true }: { canEdit?: boolean }) {
           <CardHeading icon={MessageSquareText} title="Mensagens automáticas" />
           <Fields disabled={!canEdit || busy}>
             {([
-              ['presentation', 'Apresentação', company.messages.presentation],
+              ['presentation', 'Boas-vindas do widget', company.messages.presentation],
               ['start', 'Início do atendimento', company.messages.start],
               ['waiting', 'Aguardando na fila', company.messages.waiting],
               ['end', 'Término do atendimento', company.messages.end],
@@ -214,7 +216,7 @@ export function CompanyView({ canEdit = true }: { canEdit?: boolean }) {
         </section>
         <section className={card + ' p-5'}>
           <CardHeading icon={Layers3} title="Setores e unidades" />
-          <DepartmentManager departments={departments} canEdit={canEdit} onChange={() => setAttempt(value => value + 1)} />
+          <DepartmentManager departments={departments} canEdit={canEdit} internal={Boolean(plan?.internalDepartments)} onChange={() => setAttempt(value => value + 1)} />
           <h3 className="mt-4 border-t border-[#edf1eb] pt-4 text-xs font-semibold text-[#5d7065]">Unidades</h3>
           <UnitManager units={units} departments={departments} canEdit={canEdit} onChange={() => setAttempt(value => value + 1)} />
         </section>
@@ -230,7 +232,7 @@ export function CompanyView({ canEdit = true }: { canEdit?: boolean }) {
   </section>;
 }
 
-function DepartmentManager({ departments, canEdit, onChange }: { departments: Department[]; canEdit: boolean; onChange: () => void }) {
+function DepartmentManager({ departments, canEdit, internal, onChange }: { departments: Department[]; canEdit: boolean; internal:boolean; onChange: () => void }) {
   const [editing, setEditing] = useState<Department>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -247,6 +249,8 @@ function DepartmentManager({ departments, canEdit, onChange }: { departments: De
         color: String(form.get('color') ?? '#176548'),
         schedule: editing?.schedule ?? {},
         settings: { ...(editing?.settings ?? {}), visibleInMenu: form.has('visibleInMenu'), onlineOnly: form.has('onlineOnly'), defaultPhrase: String(form.get('defaultPhrase') ?? '').trim() },
+        customerVisible:form.get('visibility') !== 'internal',
+        routingRules:String(form.get('routingRules') ?? '').split('\n').map(term => term.trim()).filter(Boolean),
       });
       setEditing(undefined); formElement.reset(); onChange();
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
@@ -270,6 +274,13 @@ function DepartmentManager({ departments, canEdit, onChange }: { departments: De
         <label className="text-xs font-medium text-[#5d7065]">Cor<input name="color" type="color" className={input + ' p-1'} defaultValue={editing.color} /></label>
         <label className="text-xs font-medium text-[#5d7065]">Frase padrão<textarea name="defaultPhrase" className={input} rows={2} maxLength={2000} defaultValue={String(editing.settings.defaultPhrase ?? '')} /></label>
         <label className="flex items-center gap-2 text-xs text-[#152720]"><input name="visibleInMenu" type="checkbox" defaultChecked={editing.settings.visibleInMenu !== false} />Exibir no menu do chatbot</label>
+        <label className="text-xs font-medium">Visibilidade<select name="visibility" className={input} defaultValue={editing.customerVisible === false ? 'internal' : 'external'}>
+          <option value="external">Visível ao cliente</option>
+          <option value="internal" disabled={!internal && editing.customerVisible !== false}>Uso interno{internal ? '' : ' (conforme o plano)'}</option>
+        </select></label>
+        <label className="text-xs font-medium">Termos de encaminhamento automático (um por linha)
+          <textarea name="routingRules" className={input} rows={3} defaultValue={editing.routingRules?.join('\n')} />
+        </label>
         <label className="flex items-center gap-2 text-xs text-[#152720]"><input name="onlineOnly" type="checkbox" defaultChecked={Boolean(editing.settings.onlineOnly)} />Encaminhar apenas para operadores online</label>
         {error && <p role="alert" className="text-xs text-red-800">{error}</p>}
         <button className={primary} disabled={busy}><Save size={14} />{busy ? 'Salvando…' : 'Salvar setor'}</button>

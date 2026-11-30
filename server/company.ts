@@ -1,6 +1,7 @@
 import { HttpError } from './auth';
 import { audit, one, query, rows, transaction } from './db';
 import type { User } from './types';
+import { checkPlanLimit, requirePlanFeature } from './tenancy';
 
 export type CompanyKey = 'presentation'|'start'|'waiting'|'end'|'out_of_hours'|'interval'|'paused'|'holiday';
 export type CompanyConfig = {
@@ -49,18 +50,45 @@ export async function saveCompany(actor: User, data: Partial<CompanyConfig>) {
       timezone=coalesce($4,timezone),address=coalesce($5,address),settings=coalesce($6,settings),messages=coalesce($7,messages),updated_at=now() WHERE id=true RETURNING ${companySql.replace(/^SELECT .* FROM company_settings WHERE id=true$/,'*')}`,
       [data.legalName,data.displayName,data.taxId ?? current?.taxId,data.timezone,data.address ? JSON.stringify(data.address):null,data.settings ? JSON.stringify(data.settings):null,data.messages ? JSON.stringify(data.messages):null]);
     if (data.hours) for (const hour of data.hours) await query(`INSERT INTO business_hours(day,enabled,opens_at,closes_at) VALUES($1,$2,$3,$4)
-      ON CONFLICT(day) DO UPDATE SET enabled=excluded.enabled,opens_at=excluded.opens_at,closes_at=excluded.closes_at`,[hour.day,hour.enabled,hour.opensAt || null,hour.closesAt || null]);
+      ON CONFLICT(tenant_id,day) DO UPDATE SET enabled=excluded.enabled,opens_at=excluded.opens_at,closes_at=excluded.closes_at`,[hour.day,hour.enabled,hour.opensAt || null,hour.closesAt || null]);
     if (data.messages) for (const [key,content] of Object.entries(data.messages)) await query(`INSERT INTO company_messages(message_key,content) VALUES($1,$2)
-      ON CONFLICT(message_key) DO UPDATE SET content=excluded.content,updated_at=now()`,[key,content]);
+      ON CONFLICT(tenant_id,message_key) DO UPDATE SET content=excluded.content,updated_at=now()`,[key,content]);
     await audit('COMPANY_SETTINGS_UPDATED','COMPANY',actor,undefined,{keys:Object.keys(data)});
     return getCompany();
   });
 }
 
-export async function listDepartments() { return rows(`SELECT id,name,parent_id AS "parentId",color,schedule,settings,created_at AS "createdAt",updated_at AS "updatedAt" FROM departments ORDER BY name`); }
-export async function saveDepartment(actor: User, data: any, id?: string) {
-  const row = id ? await one(`UPDATE departments SET name=$1,parent_id=$2,color=$3,schedule=$4,settings=$5,updated_at=now() WHERE id=$6 RETURNING *`,[data.name,data.parentId||null,data.color,JSON.stringify(data.schedule||{}),JSON.stringify(data.settings||{}),id]) : await one(`INSERT INTO departments(name,parent_id,color,schedule,settings) VALUES($1,$2,$3,$4,$5) RETURNING *`,[data.name,data.parentId||null,data.color,JSON.stringify(data.schedule||{}),JSON.stringify(data.settings||{})]);
-  if (!row) throw new HttpError(404,'Setor não encontrado.'); await audit(id?'DEPARTMENT_UPDATED':'DEPARTMENT_CREATED','DEPARTMENT',actor,id,{name:data.name}); return row;
+const departmentColumns = `id,name,parent_id AS "parentId",color,schedule,settings,customer_visible AS "customerVisible",
+  routing_rules AS "routingRules",created_at AS "createdAt",updated_at AS "updatedAt"`;
+export async function listDepartments() {
+  return rows(`SELECT ${departmentColumns} FROM departments ORDER BY name`);
+}
+export async function saveDepartment(actor: User, data: {
+  name:string; parentId?:string|null; color:string; schedule?:Record<string,unknown>; settings?:Record<string,unknown>;
+  customerVisible?:boolean; routingRules?:string[];
+}, id?: string) {
+  return transaction(async () => {
+    const before = id ? await one<{name:string;customer_visible:boolean;routing_rules:string[]}>(
+      'SELECT name,customer_visible,routing_rules FROM departments WHERE id=$1 FOR UPDATE',[id]) : undefined;
+    if (id && !before) throw new HttpError(404,'Setor não encontrado.');
+    if (!id) await checkPlanLimit('departments');
+    const visible = data.customerVisible ?? before?.customer_visible ?? true;
+    if (!visible && before?.customer_visible !== false) await requirePlanFeature('internalDepartments');
+    if (id && data.parentId === id) throw new HttpError(400,'O setor não pode ser seu próprio superior.');
+    const params = [data.name,data.parentId||null,data.color,data.schedule||{},data.settings||{},visible,
+      JSON.stringify(data.routingRules ?? before?.routing_rules ?? [])];
+    const row = id ? await one(`UPDATE departments SET name=$1,parent_id=$2,color=$3,schedule=$4,settings=$5,
+      customer_visible=$6,routing_rules=$7,updated_at=now() WHERE id=$8 RETURNING ${departmentColumns}`, [...params,id])
+      : await one(`INSERT INTO departments(name,parent_id,color,schedule,settings,customer_visible,routing_rules)
+        VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING ${departmentColumns}`, params);
+    if (before && before.name !== data.name) {
+      for (const table of ['users','conversations','conversation_tickets']) {
+        await query(`UPDATE ${table} SET department=$1 WHERE department=$2`, [data.name,before.name]);
+      }
+    }
+    await audit(id?'DEPARTMENT_UPDATED':'DEPARTMENT_CREATED','DEPARTMENT',actor,id,{name:data.name});
+    return row;
+  });
 }
 export async function deleteDepartment(actor: User,id:string) { if (!(await query('DELETE FROM departments WHERE id=$1',[id])).rowCount) throw new HttpError(404,'Setor não encontrado.'); await audit('DEPARTMENT_DELETED','DEPARTMENT',actor,id); }
 export async function listSimple(table: 'dispositions'|'holidays'|'units') { const sql = table==='dispositions' ? `SELECT id,name,active,created_at AS "createdAt" FROM dispositions ORDER BY name` : table==='holidays' ? `SELECT id,name,holiday_date AS "date",recurring,active FROM holidays ORDER BY holiday_date` : `SELECT id,chatbot_name AS "chatbotName",internal_name AS "internalName",address,latitude,longitude,department_id AS "departmentId",active FROM units ORDER BY internal_name`; return rows(sql); }
@@ -73,7 +101,32 @@ export async function saveSimple(actor: User, table: 'dispositions'|'holidays'|'
 }
 export async function deleteSimple(actor: User, table: string,id:string) { if (!['dispositions','holidays','units'].includes(table)) throw new HttpError(400,'Tabela inválida.'); if (!(await query(`DELETE FROM ${table} WHERE id=$1`,[id])).rowCount) throw new HttpError(404,'Registro não encontrado.'); await audit('DELETED_'+table.toUpperCase(),'COMPANY',actor,id); }
 
-export async function getBilling() { return { account: await one(`SELECT id,plan_name AS "planName",status,legal_name AS "legalName",tax_id AS "taxId",billing_email AS "billingEmail",credit_balance AS "creditBalance",credit_limit AS "creditLimit",currency,updated_at AS "updatedAt" FROM billing_account WHERE id=true`), invoices: await rows(`SELECT id,reference,amount,due_date AS "dueDate",status,invoice_url AS "invoiceUrl",paid_at AS "paidAt",created_at AS "createdAt" FROM invoices ORDER BY due_date DESC`), communications: await rows(`SELECT id,subject,content,channel,sent_at AS "sentAt",created_at AS "createdAt" FROM billing_communications ORDER BY created_at DESC`) }; }
-export async function updateBilling(actor: User,data:any) { const account=await one(`UPDATE billing_account SET plan_name=coalesce($1,plan_name),status=coalesce($2,status),legal_name=$3,tax_id=$4,billing_email=$5,credit_balance=coalesce($6,credit_balance),credit_limit=coalesce($7,credit_limit),updated_at=now() WHERE id=true RETURNING *`,[data.planName,data.status,data.legalName,data.taxId,data.billingEmail,data.creditBalance,data.creditLimit]); await audit('BILLING_ACCOUNT_UPDATED','BILLING',actor,undefined,{planName:data.planName}); return account; }
+async function billingAccount() {
+  return one(`SELECT b.id,coalesce(p.name,b.plan_name) AS "planName",
+    CASE WHEN s.status='CANCELED' THEN 'CANCELLED' WHEN s.status='SUSPENDED' OR NOT p.active THEN 'PAUSED'
+      WHEN s.status='ACTIVE' THEN 'ACTIVE' ELSE b.status END AS status,
+    b.legal_name AS "legalName",b.tax_id AS "taxId",b.billing_email AS "billingEmail",
+    b.credit_balance AS "creditBalance",b.credit_limit AS "creditLimit",b.currency,b.updated_at AS "updatedAt"
+    FROM billing_account b LEFT JOIN tenant_subscriptions s ON s.tenant_id=b.tenant_id
+    LEFT JOIN plans p ON p.id=s.plan_id WHERE b.id=true`);
+}
+export async function getBilling() {
+  return { account:await billingAccount(),
+    invoices:await rows(`SELECT id,reference,amount,due_date AS "dueDate",status,invoice_url AS "invoiceUrl",paid_at AS "paidAt",
+      created_at AS "createdAt" FROM invoices ORDER BY due_date DESC`),
+    communications:await rows(`SELECT id,subject,content,channel,sent_at AS "sentAt",created_at AS "createdAt"
+      FROM billing_communications ORDER BY created_at DESC`) };
+}
+export async function updateBilling(actor: User,data: {
+  legalName?:string; taxId?:string; billingEmail?:string; creditBalance?:number; creditLimit?:number;
+}) {
+  return transaction(async () => {
+    await query(`UPDATE billing_account SET legal_name=$1,tax_id=$2,billing_email=$3,credit_balance=coalesce($4,credit_balance),
+      credit_limit=coalesce($5,credit_limit),updated_at=now() WHERE id=true`,
+    [data.legalName,data.taxId,data.billingEmail,data.creditBalance,data.creditLimit]);
+    await audit('BILLING_ACCOUNT_UPDATED','BILLING',actor);
+    return billingAccount();
+  });
+}
 export async function saveInvoice(actor: User,data:any,id?:string) { const invoice=id ? await one(`UPDATE invoices SET reference=$1,amount=$2,due_date=$3,status=$4,invoice_url=$5,paid_at=CASE WHEN $4='PAID' THEN coalesce(paid_at,now()) ELSE paid_at END WHERE id=$6 RETURNING *`,[data.reference,data.amount,data.dueDate,data.status,data.invoiceUrl||null,id]) : await one(`INSERT INTO invoices(reference,amount,due_date,status,invoice_url) VALUES($1,$2,$3,$4,$5) RETURNING *`,[data.reference,data.amount,data.dueDate,data.status,data.invoiceUrl||null]); await audit(id?'INVOICE_UPDATED':'INVOICE_CREATED','BILLING',actor,id,{reference:data.reference}); return invoice; }
 export async function saveCommunication(actor: User,data: {subject:string;content:string;channel:string;sentAt?:string}) { const communication=await one(`INSERT INTO billing_communications(subject,content,channel,sent_at) VALUES($1,$2,$3,$4) RETURNING id,subject,content,channel,sent_at AS "sentAt",created_at AS "createdAt"`,[data.subject,data.content,data.channel,data.sentAt||null]); await audit('BILLING_COMMUNICATION_CREATED','BILLING',actor,communication?.id,{channel:data.channel}); return communication; }

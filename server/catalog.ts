@@ -51,7 +51,7 @@ export function getProduct(sku: string) {
 export async function saveProduct(actor: User, product: Omit<Product,'id'|'createdAt'>, id?: string) {
   return transaction(async () => {
     const category = await one<{ id: string }>(`INSERT INTO product_categories(name) VALUES ($1)
-      ON CONFLICT(name) DO UPDATE SET name=excluded.name RETURNING id`, [product.category]);
+      ON CONFLICT(tenant_id,name) DO UPDATE SET name=excluded.name RETURNING id`, [product.category]);
     const values = [category?.id, product.sku, product.name, product.description, product.capacity, product.dimensions,
       product.material, product.packagingUnit, product.officialSourceUrl, product.validationStatus, product.isActive,
       product.availability, product.sustainability, product.imageUrl ?? null];

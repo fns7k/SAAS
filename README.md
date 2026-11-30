@@ -39,6 +39,58 @@ Para servir a compilação, execute `npm run build` e inicie `npm start` com `NO
 - **Empresa e financeiro**. O módulo Empresa persiste dados cadastrais, endereço, fuso, expediente, feriados, mensagens, setores, unidades, tabulações e regras operacionais. As permissões são lidas do banco por perfil e aplicadas nas rotas. O Painel Financeiro persiste plano, créditos, faturas e comunicações. `autoCloseHours`, `maxActivePerOperator` e `sequentialDistribution` ficam em `company_settings.settings` e são respeitados pelo motor de fila. A rotina de automação verifica inatividade a cada 15 minutos.
 - **Publicação**. Sirva a aplicação atrás de HTTPS e use `COOKIE_SECURE=true`. Restrinja o acesso ao banco. Mantenha credenciais no ambiente ou injete-as pelo gerenciador de segredos da infraestrutura. Depois de provisionar o administrador, remova as variáveis `ADMIN_*` da execução regular.
 
+## Créditos de Atendimento IA
+
+A migração `010_saas_foundation.sql` cadastra a Vitazza como primeiro tenant, associa os registros existentes e cria as tabelas de planos, assinaturas, permissões, concessões de créditos e uso do Gemini. O plano inicial da Vitazza tem 5.000 créditos mensais. A aplicação das migrações ocorre na inicialização. Use `DATABASE_URL` (ou `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` e `PGDATABASE`) apontando para PostgreSQL persistente e configure `GEMINI_API_KEY` para habilitar as chamadas. As variáveis `ADMIN_NAME`, `ADMIN_EMAIL` e `ADMIN_PASSWORD` criam a primeira conta administrativa quando necessário.
+
+Cada resposta do Gemini consome 1 crédito por bloco de 1.000 tokens processados, arredondado para cima por chamada. O débito usa a contagem retornada pelo provedor, inclusive nas simulações. A franquia renova no primeiro dia de cada mês em UTC. O saldo mensal é consumido primeiro e os pacotes extras acumulam sem expirar. Como o custo final só é conhecido após a chamada, o excedente da última resposta é registrado separadamente. Com o saldo zerado, o chat encaminha novos casos que precisem da IA à Central Humana e o painel de Configuração da IA exibe o aviso e a mensagem de encaminhamento editável.
+
+| Método e caminho | Uso |
+| --- | --- |
+| `GET /api/v1/ai/credits` | Consultar saldo, franquia e estimativa da empresa da conta administrativa |
+| `PUT /api/v1/ai/credits/fallback` | Salvar a mensagem de encaminhamento com `{"message":"…"}` |
+| `POST /api/v1/master/tenants/:tenantId/ai-credit-grants` | Registrar um pacote com `{"credits":500,"reference":"pedido-123"}` usando uma conta autorizada da plataforma |
+
+Para autorizar a primeira conta global, crie uma conta dedicada na Vitazza e use um destes comandos com o e-mail da conta. A concessão pode ser repetida.
+
+```powershell
+docker compose exec vitazza-app npm run db:authorize -- seu-email@empresa.com.br
+# Com PostgreSQL configurado diretamente no .env
+npm.cmd run db:authorize -- seu-email@empresa.com.br
+```
+
+## Testar o SaaS no navegador
+
+1. Abra `.env` e preencha `POSTGRES_PASSWORD`, `ADMIN_NAME`, `ADMIN_EMAIL` e `ADMIN_PASSWORD`. Para um PostgreSQL Docker já inicializado, use as credenciais existentes. Mantenha `APP_URL=http://localhost:3000`, `SAAS_BASE_DOMAIN=localhost` e `COOKIE_SECURE=false`.
+
+   ```powershell
+   if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+   notepad.exe .env
+   docker compose up -d --build
+   docker compose logs --tail 40 vitazza-app
+   ```
+
+   Para usar PostgreSQL fora do Docker, preencha `DATABASE_URL` (ou as variáveis `PG*`) e execute `npm.cmd ci` e `npm.cmd run dev`. O usuário de migração precisa ser dono das tabelas e poder criar ou assumir o papel restrito `vitazza_runtime`. `DATABASE_URL` pode ficar vazia no Docker, pois o Compose preenche as variáveis `PG*` da aplicação.
+2. Execute o comando `db:authorize` da seção anterior e abra [localhost:3000/master](http://localhost:3000/master). Entre com a conta autorizada. Crie um plano, habilite **Chat no site**, depois cadastre uma empresa com slug `oficina` e seu primeiro administrador. Deixe o subdomínio em branco para usar automaticamente `oficina.localhost`.
+3. Abra `http://slug.localhost:3000` e entre com a conta da nova empresa. Em **Empresa**, salve a identidade visual e cadastre setores. Em **Transferência & Entrega**, vincule atendentes aos setores. Se o plano incluir setores internos, abra um chamado interno e verifique a fila em **Central Humana**.
+4. Com o Chat no Site habilitado, teste em `http://slug.localhost:3000/widget` ou copie o script em **Canais & Integrações**. Envie uma mensagem e confira a fila da nova empresa. Abra a Vitazza em outra aba e compare as filas. Troque o plano pelo **Painel Dev** e confira os módulos habilitados na nova empresa.
+
+Em produção, aponte o DNS dos domínios para o proxy da aplicação, configure TLS, preserve o cabeçalho `Host` e use `COOKIE_SECURE=true`. `APP_URL` indica o endereço principal da Vitazza e `SAAS_BASE_DOMAIN` é o sufixo permitido para subdomínios de clientes. O painel global exibe o registro TXT necessário para verificar um domínio próprio. O domínio só é aceito pelo aplicativo após a verificação e enquanto o plano incluir o recurso. Para o WhatsApp, configure as credenciais do tenant em **Canais & Integrações** e registre na Meta o webhook exibido nessa tela.
+
+A migração `011_tenant_isolation.sql` instala políticas de segurança por linha no PostgreSQL, troca chaves globais de negócio por chaves por empresa e valida referências entre registros do mesmo tenant. O servidor aplica o contexto e o papel restrito em cada transação operacional. Os cookies da equipe são emitidos para o host atual. O parâmetro `data-tenant` seleciona apenas o widget público no endereço principal e é validado contra o host nos domínios de clientes.
+
+A migração `012_widget_session_and_tenant_hardening.sql` adiciona validade e índice às sessões do chat, protege o vínculo de números Meta e registra a execução das rotinas por empresa. O chat embutido retoma a conversa por cookie HttpOnly quando o navegador aceita cookies daquele contexto. Conversas e históricos ficam no PostgreSQL. O nome e o texto de boas-vindas do widget podem ser ajustados em **Empresa**.
+
+## Publicar na Vercel
+
+O [guia de publicação](docs/publicacao-vercel.md) indica os painéis de cada serviço e os comandos de provisionamento no Windows.
+
+1. Use o projeto Vite com o `vercel.json` deste repositório. A saída `dist` serve o painel e o widget. A função `api/dispatch.ts` encaminha a API ao Express. Use Node.js 24 e um PostgreSQL persistente alcançável pela função. [Vite e funções na Vercel](https://vercel.com/docs/frameworks/frontend/vite)
+2. Nas variáveis do projeto, configure `DATABASE_URL` do provedor com TLS, `APP_URL` como a URL HTTPS principal da Vitazza, `SAAS_BASE_DOMAIN` como o domínio-base do SaaS, `COOKIE_SECURE=true` e um `SESSION_SECRET` aleatório de pelo menos 32 caracteres. Configure `GEMINI_API_KEY` se for ativar a IA. Mantenha os segredos no servidor, sem prefixo `VITE_`. Alterar `SESSION_SECRET` exige que a equipe entre novamente.
+3. Com a conexão de migração configurada no terminal de provisionamento, execute `npm.cmd run db:prepare` antes do primeiro deploy e de releases com migrações. Depois, autorize a conta global com `db:authorize`. Em previews, use domínio, banco e segredos separados dos de produção.
+4. Adicione o domínio principal e `*.SEU_DOMINIO_BASE` ao projeto ou cadastre cada subdomínio individualmente. Para um domínio próprio, cadastre-o na Vercel, siga os registros DNS exibidos e conclua a verificação TXT também em **Empresa** ou **Painel Dev**. [Domínios personalizados na Vercel](https://vercel.com/docs/domains/working-with-domains/add-a-domain)
+5. Configure `CRON_SECRET` com pelo menos 32 caracteres e programe um agendador para chamar `GET /api/v1/cron/maintenance` com `Authorization: Bearer <CRON_SECRET>` a cada 15 minutos. O banco registra as execuções e aplica a retenção no máximo uma vez por dia se `RETENTION_AUTO_APPLY=true`. No Docker, o processo já executa as rotinas periodicamente.
+
 ## Testes
 
 ```text

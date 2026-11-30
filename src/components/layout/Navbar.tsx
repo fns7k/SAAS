@@ -16,7 +16,7 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
   onOpenMenu: () => void;
   onQueue: () => void;
   onLogout: () => void;
-  onOpenWidgetModal: () => void;
+  onOpenWidgetModal?: () => void;
   onNavigate?: (view: NavView) => void;
 }) {
   const header = useRef<HTMLElement>(null);
@@ -71,9 +71,9 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
       <span className="vz-ai-status" data-state={aiStatus.state} role="status" aria-label={aiStatus.detail} title={aiStatus.detail}>
         <span aria-hidden="true" /> <span className="vz-ai-label">{aiStatus.label}</span>
       </span>
-      <button className="vz-simulator-button" type="button" aria-label="Abrir simulador do widget" onClick={onOpenWidgetModal}>
+      {onOpenWidgetModal && <button className="vz-simulator-button" type="button" aria-label="Abrir simulador do widget" onClick={onOpenWidgetModal}>
         <FlaskConical size={16} aria-hidden="true" /><span>Simular widget</span>
-      </button>
+      </button>}
       <details className="vz-popover">
         <summary className="vz-icon-button vz-bell" aria-label={waiting ? `Notificações. ${waiting} em espera` : 'Notificações'}>
           <Bell size={19} aria-hidden="true" />{!!waiting && <i aria-hidden="true" />}
@@ -95,7 +95,7 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
           <ChevronDown size={14} className="vz-profile-chevron" aria-hidden="true" />
         </summary>
         <div className="vz-popover-panel">
-          <strong>{account?.name||'Conta Vitazza'}</strong>
+          <strong>{account?.name||'Conta da empresa'}</strong>
           <p>ID {account?.id||'—'} <button type="button" aria-label="Copiar ID da conta" onClick={()=>{if(account)void navigator.clipboard.writeText(account.id).then(()=>setCopied(true));}}>{copied?<Check size={14}/>:<Copy size={14}/>}</button></p>
           <strong>{currentUser.name}</strong>
           <p>{currentUser.department} · {roles[currentUser.role]}</p>

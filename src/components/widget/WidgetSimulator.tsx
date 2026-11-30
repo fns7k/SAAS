@@ -7,13 +7,15 @@ import { api } from '../../api/client';
 import symbol from '../../assets/vitazza-symbol-green.png';
 import type { Message, WidgetCase } from '../../types';
 import './widget.css';
+import { useBrand } from '../layout/TenantBrand';
 
-const sessionKey = 'vitazza-widget-session';
 const timeFormat = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
 export function WidgetSimulator({ embedded = false, compact = false }: { embedded?: boolean; compact?: boolean }) {
+  const { brand } = useBrand();
+  const logo = brand.logoUrl || (brand.slug === 'vitazza' ? symbol : undefined);
   const [config, setConfig] = useState<Awaited<ReturnType<typeof api.getWidgetConfig>>>();
-  const [session, setSession] = useState<{ conversation: WidgetCase; token: string }>();
+  const [session, setSession] = useState<{ conversation: WidgetCase; token?: string }>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [content, setContent] = useState('');
   const [busy, setBusy] = useState(false);
@@ -35,20 +37,18 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
     });
     if (embedded) void (async () => {
       try {
-        const saved = JSON.parse(sessionStorage.getItem(sessionKey) || 'null') as { id: string; token: string } | null;
-        if (!saved) return;
-        const result = await api.getWidgetCase(saved.id, saved.token);
-        if (!current) return;
-        setSession({ conversation: result.conversation, token: saved.token });
+        const result = await api.restoreWidget();
+        if (!current || !result) return;
+        setSession({ conversation: result.conversation });
         setMessages(result.messages);
       } catch { /* The visitor can start a new session. */ }
       finally { if (current) setRestoring(false); }
     })();
     return () => { current = false; };
-  }, [embedded]);
+  }, [embedded,brand.id]);
 
   useEffect(() => {
-    if (!id || !token || busy) return;
+    if (!id || busy) return;
     let live = true;
     let inFlight = false;
     const refresh = async () => {
@@ -80,18 +80,15 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
     setError('');
     try {
       const next = await api.createWidget({ contactName: String(data.get('name')), contactEmail: String(data.get('email') || '') || undefined,
-        consent: data.get('consent') === 'on' });
+        departmentId:String(data.get('departmentId') || '') || undefined,
+        consent: data.get('consent') === 'on', remember:embedded });
       setSession(next);
-      if (embedded) {
-        try { sessionStorage.setItem(sessionKey, JSON.stringify({ id: next.conversation.id, token: next.token })); }
-        catch { /* Some embedded contexts disable storage. */ }
-      }
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   }
 
   async function send(text: string) {
-    if (!id || !token || !text.trim() || busy || closed) return;
+    if (!id || !text.trim() || busy || closed) return;
     setBusy(true);
     setError('');
     try {
@@ -109,14 +106,19 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
     status === 'HUMAN_ACTIVE' || status === 'WAITING_FOR_CUSTOMER' ? 'Atendimento com a equipe' :
     closed ? 'Atendimento encerrado' : config ? 'Assistente virtual' : 'Canal web';
 
-  function newSession() {
-    setSession(undefined); setMessages([]); setContent(''); setRated(false); setError('');
-    if (embedded) try { sessionStorage.removeItem(sessionKey); } catch { /* Storage can be blocked. */ }
+  async function newSession() {
+    if (busy) return;
+    setBusy(true); setError('');
+    try {
+      await api.resetWidget(token);
+      setSession(undefined); setMessages([]); setContent(''); setRated(false);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Não foi possível iniciar outra sessão.'); }
+    finally { setBusy(false); }
   }
 
   async function submitFeedback(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!id || !token || busy) return;
+    if (!id || busy) return;
     const data = new FormData(event.currentTarget);
     setBusy(true);
     setError('');
@@ -133,7 +135,7 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
         <aside className="vt-widget__guide">
           <span className="vt-widget__eyebrow"><span /> Canal web</span>
           <h2>O atendimento pela perspectiva do cliente.</h2>
-          <p>Percorra a mesma jornada disponível no site da Vitazza e acompanhe a conversa pela Central Humana.</p>
+          <p>Teste o chat disponível no site de {brand.name} e acompanhe a conversa pela Central Humana.</p>
           <ol className="vt-widget__steps">
             <li>
               <span className="vt-widget__step-icon"><MessageCircle size={19} aria-hidden="true" /></span>
@@ -141,7 +143,7 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
             </li>
             <li>
               <span className="vt-widget__step-icon"><Sparkles size={19} aria-hidden="true" /></span>
-              <div><strong>Teste o assistente</strong><p>Faça uma pergunta sobre a Vitazza ou sobre um produto do catálogo.</p></div>
+              <div><strong>Teste o assistente</strong><p>Faça uma pergunta sobre a empresa ou sobre um produto do catálogo.</p></div>
             </li>
             <li>
               <span className="vt-widget__step-icon"><Users size={19} aria-hidden="true" /></span>
@@ -154,9 +156,9 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
 
       <div className="vt-widget__chat">
         <header className="vt-widget__header">
-          <div className="vt-widget__brand-icon"><img src={symbol} alt="" /></div>
+          <div className="vt-widget__brand-icon">{logo ? <img src={logo} alt="" referrerPolicy="no-referrer" /> : <MessageCircle size={21} />}</div>
           <div className="vt-widget__brand">
-            <h2>Atendimento Vitazza</h2>
+            <h2>Atendimento {brand.name}</h2>
             <p aria-live="polite"><span />{statusLabel}</p>
           </div>
           {session && (
@@ -174,18 +176,24 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
           <form className="vt-widget__welcome" onSubmit={start}>
             <div className="vt-widget__welcome-intro">
               <div className="vt-widget__intro-icon"><MessageCircle size={21} aria-hidden="true" /></div>
-              <h3>Como podemos ajudar?</h3>
-              <p>Preencha os dados para iniciar uma conversa.</p>
+              <h3>{config.welcome.presentation || 'Como podemos ajudar?'}</h3>
+              <p>{config.welcome.start || 'Preencha os dados para iniciar uma conversa.'}</p>
             </div>
             <label className="vt-widget__field">Nome<input name="name" autoComplete="name" required maxLength={255} placeholder="Seu nome" /></label>
             <label className="vt-widget__field">
               <span>E-mail <small>(opcional)</small></span>
               <input name="email" type="email" autoComplete="email" maxLength={255} placeholder="voce@exemplo.com" />
             </label>
+            {config.departments.length > 0 && <label className="vt-widget__field">
+              <span>Setor <small>(opcional)</small></span>
+              <select name="departmentId" className="vz-form-field rounded-lg border p-2"><option value="">Atendimento geral</option>
+                {config.departments.map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
+              </select>
+            </label>}
             <div className="vt-widget__consent">
               <label>
                 <input name="consent" type="checkbox" required />
-                <span>Autorizo o uso dos dados informados para este atendimento. As mensagens podem ser processadas pela IA e pela equipe da Vitazza.</span>
+                <span>Autorizo o uso dos dados informados para este atendimento. As mensagens podem ser processadas pela IA e pela equipe de {brand.name}.</span>
               </label>
               {config.privacyUrl && <a href={config.privacyUrl} target="_blank" rel="noreferrer">Política de privacidade <ChevronRight size={13} aria-hidden="true" /></a>}
             </div>

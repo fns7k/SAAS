@@ -17,7 +17,7 @@ const handoffReasons: Record<HandoffReasonType, string> = {
   EXPLICIT_REQUEST: 'Solicitação do cliente', LOW_CONFIDENCE: 'Baixa confiança da IA',
   COMPLAINT_OR_DAMAGE: 'Reclamação ou avaria', WHOLESALE_NEGOTIATION: 'Negociação de atacado',
   SENSITIVE_DATA: 'Dados sensíveis', UNRESOLVED_DISPUTE: 'Pendência sem resolução',
-  OUT_OF_SCOPE: 'Fora do escopo da IA', AI_UNAVAILABLE: 'IA indisponível',
+  OUT_OF_SCOPE: 'Fora do escopo da IA', AI_UNAVAILABLE: 'IA indisponível', AI_CREDITS_EXHAUSTED: 'Créditos de IA esgotados',
 };
 const filters = [['ALL', 'Todas'], ['WAITING_FOR_HUMAN', 'Na fila'], ['OPEN', 'Em aberto'], ['BOT_ACTIVE', 'IA'], ['DONE', 'Resolvidas']] as const;
 const panes = [['queue', 'Fila', Inbox], ['chat', 'Conversa', MessageCircle], ['case', 'Detalhes', PanelRight]] as const;
@@ -59,6 +59,8 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
   const [list, setList] = useState<Conversation[]>([]);
   const [filter, setFilter] = useState('ALL');
   const [search, setSearch] = useState('');
+  const [sector, setSector] = useState('');
+  const [sectors,setSectors] = useState<string[]>([]);
   const [selected, setSelected] = useState('');
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof api.getConversation>>>();
   const [tab, setTab] = useState<'case'|'notes'>('case');
@@ -74,13 +76,17 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
   selection.current = selected;
 
   useEffect(() => {
+    api.getDepartments().then(departments => setSectors(departments.map(item => item.name))).catch(() => {});
+  },[]);
+
+  useEffect(() => {
     let live = true;
     let pending = false;
     const load = async () => {
       if (pending) return;
       pending = true;
       try {
-        const conversations = await api.getConversations({ status: filter === 'ALL' ? undefined : filter, search });
+        const conversations = await api.getConversations({ status: filter === 'ALL' ? undefined : filter, search, department:sector||undefined });
         if (!live) return;
         setListError('');
         setList(conversations);
@@ -91,7 +97,7 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
     const delay = setTimeout(load, 200);
     const timer = setInterval(load, pollMs);
     return () => { live = false; clearTimeout(delay); clearInterval(timer); };
-  }, [filter, search, refresh, pollMs]);
+  }, [filter, search, refresh, pollMs, sector]);
 
   useEffect(() => {
     if (!selected || busy) return;
@@ -189,6 +195,11 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
             <input type="search" aria-label="Buscar conversas" placeholder="Buscar conversas…" maxLength={255}
               value={search} onChange={event => setSearch(event.target.value)} />
           </label>
+          <label className="text-sm">Setor<select className="vz-form-field ml-2 rounded-lg border p-1" value={sector} onChange={event => setSector(event.target.value)}>
+            <option value="">Todos os setores</option>
+            {[...new Set([...sectors,...list.map(item => item.department).filter((name): name is string => Boolean(name))])].sort()
+              .map(item => <option value={item} key={item}>{item}</option>)}
+          </select></label>
           <div className="vit-inbox-filters" role="group" aria-label="Filtrar por status">
             <ListFilter size={15} aria-hidden="true" />
             {filters.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value}
