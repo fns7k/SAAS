@@ -4,7 +4,7 @@
 .vercel
 .vscode
 data
-docs
+/docs/
 node_modules
 coverage
 *.log
