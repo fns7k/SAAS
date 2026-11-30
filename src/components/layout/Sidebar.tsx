@@ -110,8 +110,8 @@ export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, on
       </nav>
       {platformAdmin && <a href="/master" className="block rounded-lg border border-white/20 px-3 py-2 text-sm text-white">Painel Dev</a>}
       <div className="vz-sidebar-foot">
-        <span className="vz-location-icon">{brand.logoUrl ? <img src={brand.logoUrl} alt="" /> : <Building2 size={16} aria-hidden="true" />}</span>
-        <div><strong>{brand.name}</strong><span>{brand.slug === 'vitazza' ? 'Circle Studios' : brand.slug}</span></div>
+        <span className="vz-location-icon"><img src="/circle-studios.svg" alt="" /></span>
+        <div><strong>Circle Studios</strong></div>
       </div>
     </aside>
   );
