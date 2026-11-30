@@ -55,12 +55,16 @@ apiRouter.get('/public/plans', route(async (_req, res) => withoutTenant(async ()
 })));
 apiRouter.get('/public/tenants/:slug/access', route(async (req, res) => withoutTenant(async () => {
   const slug = String(req.params.slug).toLowerCase().trim();
-  const tenant = await one<{slug:string; displayName:string; subdomain:string|null; customDomain:string|null; customDomainVerified:boolean}>(
-    `SELECT t.slug,t.display_name AS "displayName",s.host AS subdomain,c.host AS "customDomain",(c.verified_at IS NOT NULL) AS "customDomainVerified"
-     FROM tenants t LEFT JOIN tenant_domains s ON s.tenant_id=t.id AND s.kind='SUBDOMAIN'
-     LEFT JOIN tenant_domains c ON c.tenant_id=t.id AND c.kind='CUSTOM' WHERE t.active AND t.slug=$1`, [slug]);
+  const tenant = await one<{id:string; slug:string; displayName:string; host:string|null}>(
+    `SELECT t.id,t.slug,t.display_name AS "displayName",coalesce(c.host,s.host) AS host
+     FROM tenants t LEFT JOIN tenant_domains s ON s.tenant_id=t.id AND s.kind='SUBDOMAIN' AND s.verified_at IS NOT NULL
+     LEFT JOIN tenant_subscriptions sub ON sub.tenant_id=t.id AND sub.status='ACTIVE'
+     LEFT JOIN plans p ON p.id=sub.plan_id AND p.active AND p.custom_domain
+     LEFT JOIN tenant_domains c ON c.tenant_id=t.id AND c.kind='CUSTOM' AND c.verified_at IS NOT NULL AND p.id IS NOT NULL
+     WHERE t.active AND t.slug=$1`, [slug]);
   if (!tenant) throw new HttpError(404, 'Empresa não encontrada.');
-  res.json({ slug:tenant.slug, displayName:tenant.displayName, host:tenant.customDomainVerified && tenant.customDomain ? tenant.customDomain : tenant.subdomain });
+  res.json({ slug:tenant.slug, displayName:tenant.displayName, host:tenant.host,
+    localLogin: !tenant.host && tenant.id === vitazzaTenantId });
 })));
 apiRouter.post('/public/leads', route(async (req, res) => withoutTenant(async () => {
   const data = json(z.object({ name: trim(160), company: trim(160), whatsapp: trim(40), email, planSlug: z.string().max(80).optional(), message: z.string().max(4000).default('') }), req);
