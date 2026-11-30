@@ -35,9 +35,9 @@ button:disabled { cursor: not-allowed; }
 .vz-brand small { padding-left: 4px; color: #aac0b3; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; }
 .vz-nav { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: #426354 transparent; }
 .vz-nav-group + .vz-nav-group { margin-top: 18px; }
-.vz-nav-group > p {
-  margin: 0 10px 7px; color: #a2b7ad; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .105em;
-}
+.vz-nav-section-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; margin: 0 0 5px; padding: 5px 10px; border: 0; background: transparent; color: #a2b7ad; font-size: 10px; font-weight: 700; text-align: left; text-transform: uppercase; letter-spacing: .105em; }
+.vz-nav-section-toggle svg { transition: transform .16s; }
+.vz-nav-section-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .vz-nav-group button {
   position: relative; width: 100%; display: flex; align-items: center; text-align: left; gap: 10px;
   min-height: 39px; margin: 2px 0; padding: 7px 10px; border: 1px solid transparent; border-radius: 10px;
@@ -60,6 +60,7 @@ button:disabled { cursor: not-allowed; }
 .vz-sidebar-foot strong, .vz-sidebar-foot div > span { display: block; }
 .vz-sidebar-foot div > span { color: #a2b7ad; margin-top: 1px; }
 .vz-location-icon { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 10px; color: #bae2c8; background: #ffffff0b; }
+.vz-location-icon img { width: 24px; height: 24px; border-radius: 7px; object-fit: contain; }
 .vz-workspace { min-width: 0; }
 .vz-navbar {
   position: sticky; z-index: 10; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px;

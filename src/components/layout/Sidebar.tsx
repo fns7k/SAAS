@@ -1,7 +1,8 @@
 import {
   BookOpen, Bot, Building2, ChartNoAxesCombined, CreditCard, FileCheck2, History,
-  MapPin, MessagesSquare, Package, Plug, ShieldCheck, SlidersHorizontal, X, Users, Ticket, Send, Workflow, ChartNoAxesColumn,
+  ChevronDown, MessagesSquare, Package, Plug, ShieldCheck, SlidersHorizontal, X, Users, Ticket, Send, Workflow, ChartNoAxesColumn,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { UserRole } from '../../types';
 import { Brand } from './Brand';
 import { useBrand } from './TenantBrand';
@@ -67,6 +68,17 @@ interface SidebarProps {
 
 export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, onClose, plan, platformAdmin,permissions }: SidebarProps) {
   const { brand } = useBrand();
+  const activeSection = sections.find(section => section.items.some(item => item.id === currentView))?.name;
+  const [openSections, setOpenSections] = useState<Set<string>>(() => new Set(activeSection ? [activeSection] : []));
+  useEffect(() => {
+    if (!activeSection) return;
+    setOpenSections(previous => previous.has(activeSection) ? previous : new Set([...previous, activeSection]));
+  }, [activeSection]);
+  const toggleSection = (name: string) => setOpenSections(previous => {
+    const next = new Set(previous);
+    if (next.has(name)) next.delete(name); else next.add(name);
+    return next;
+  });
   return (
     <aside className="vz-sidebar">
       <div className="vz-sidebar-brand">
@@ -76,8 +88,10 @@ export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, on
       <nav className="vz-nav" aria-label="Módulos da plataforma">
         {sections.map(section => (
           <div key={section.name} className="vz-nav-group">
-            <p>{section.name}</p>
-            {section.items.filter(({ id }) => {
+            <button type="button" className="vz-nav-section-toggle" onClick={() => toggleSection(section.name)} aria-expanded={openSections.has(section.name)}>
+              <span>{section.name}</span><ChevronDown size={14} aria-hidden="true" />
+            </button>
+            {openSections.has(section.name) && section.items.filter(({ id }) => {
               if (!viewAvailable(id,plan)) return false;
               if (id === 'ai-config') return currentRole === 'ADMIN' || currentRole === 'SUPERVISOR';
               if (id === 'finance') return Boolean(permissions?.['billing.read']);
@@ -95,10 +109,10 @@ export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, on
         ))}
       </nav>
       {platformAdmin && <a href="/master" className="block rounded-lg border border-white/20 px-3 py-2 text-sm text-white">Painel Dev</a>}
-      {brand.slug === 'vitazza' && <div className="vz-sidebar-foot">
-        <span className="vz-location-icon"><MapPin size={16} aria-hidden="true" /></span>
-        <div><strong>Mogi das Cruzes</strong><span>São Paulo, Brasil</span></div>
-      </div>}
+      <div className="vz-sidebar-foot">
+        <span className="vz-location-icon">{brand.logoUrl ? <img src={brand.logoUrl} alt="" /> : <Building2 size={16} aria-hidden="true" />}</span>
+        <div><strong>{brand.name}</strong><span>{brand.slug === 'vitazza' ? 'Circle Studios' : brand.slug}</span></div>
+      </div>
     </aside>
   );
 }
