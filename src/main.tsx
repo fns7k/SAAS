@@ -6,6 +6,7 @@ import '@fontsource-variable/plus-jakarta-sans';
 import './index.css';
 import { WidgetSimulator } from './components/widget/WidgetSimulator';
 import { TenantBrand } from './components/layout/TenantBrand';
+import { LandingPage } from './components/marketing/LandingPage';
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
   state: { error: string | null } = { error: null };
@@ -64,6 +65,7 @@ window.addEventListener('unhandledrejection', event => {
 });
 
 const embedded = location.pathname === '/widget';
-createRoot(rootElement).render(<AppErrorBoundary><TenantBrand embedded={embedded}>
+const marketing = location.pathname === '/site';
+createRoot(rootElement).render(<AppErrorBoundary>{marketing ? <LandingPage /> : <TenantBrand embedded={embedded}>
   {embedded ? <WidgetSimulator embedded /> : <App />}
-</TenantBrand></AppErrorBoundary>);
+</TenantBrand>}</AppErrorBoundary>);
