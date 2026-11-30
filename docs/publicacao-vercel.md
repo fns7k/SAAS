@@ -1,6 +1,6 @@
 # Publicação do Vitazza Smart Atendimento
 
-O frontend Vite e a API Express usam o mesmo domínio. A Vercel serve os arquivos de `dist` e encaminha a API para `api/dispatch.ts`. As conversas, sessões, configurações e créditos ficam no PostgreSQL. O `vercel.json` configura as rotas, os cabeçalhos e o limite de 60 segundos para a função. [Vite na Vercel](https://vercel.com/docs/frameworks/frontend/vite)
+O frontend Vite e a API Express usam o mesmo domínio. A Vercel serve os arquivos de `dist` e encaminha a API para `api/dispatch.ts`. As conversas, sessões, configurações e créditos ficam no PostgreSQL. O `vercel.json` configura as rotas, os cabeçalhos e o limite de 60 segundos para a função. O `.vercelignore` mantém configurações locais e credenciais fora do envio pela CLI. [Vite na Vercel](https://vercel.com/docs/frameworks/frontend/vite)
 
 ## 1. Criar o banco
 
