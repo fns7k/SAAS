@@ -15,7 +15,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: strin
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('Falha ao renderizar o Vitazza Smart Atendimento', error, info.componentStack);
+    console.error('Falha ao renderizar o Circle Desk', error, info.componentStack);
   }
 
   render() {

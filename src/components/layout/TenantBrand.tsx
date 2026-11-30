@@ -26,7 +26,7 @@ export function TenantBrand({ children, embedded }: { children: ReactNode; embed
     root.style.setProperty('--brand-secondary', brand.secondaryColor);
     root.classList.toggle('dark', brand.theme === 'dark');
     root.dataset.brandTheme = brand.theme;
-    document.title = (embedded ? 'Atendimento ' : 'Smart Atendimento | ') + brand.name;
+    document.title = (embedded ? 'Atendimento ' : 'Circle Desk | ') + brand.name;
     const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (favicon) {
       favicon.removeAttribute('type');

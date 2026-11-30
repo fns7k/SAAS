@@ -26,7 +26,7 @@ async function startServer() {
   }
   const server = app.listen(port, '0.0.0.0');
   await once(server,'listening');
-  console.log('Vitazza Smart Atendimento disponível na porta',port);
+  console.log('Circle Desk disponível na porta',port);
   const maintenance = () => void runMaintenance().catch(() => console.error('PostgreSQL indisponível para execução das rotinas.'));
   maintenance();
   setInterval(maintenance,15*60*1000).unref();
@@ -34,7 +34,7 @@ async function startServer() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
   startServer().catch(error => {
-    console.error('Falha ao iniciar Vitazza Smart Atendimento:',startupMessage(error));
+    console.error('Falha ao iniciar Circle Desk:',startupMessage(error));
     process.exitCode = 1;
     void closeDatabase();
   });
