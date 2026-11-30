@@ -1,8 +1,8 @@
 import { Resolver } from 'node:dns/promises';
 import { z } from 'zod';
-import { HttpError, passwordHash } from './auth';
-import { one, provisionAIConfig, query, rows, transaction, vitazzaTenantId } from './db';
-import { baseDomain, features, hostPattern, slugPattern } from './tenancy';
+import { HttpError, passwordHash } from './auth.js';
+import { one, provisionAIConfig, query, rows, transaction, vitazzaTenantId } from './db.js';
+import { baseDomain, features, hostPattern, slugPattern } from './tenancy.js';
 
 const slug = z.string().regex(slugPattern);
 const host = z.string().trim().toLowerCase().max(253).regex(hostPattern);

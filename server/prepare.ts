@@ -1,7 +1,7 @@
 import 'dotenv/config';
-import { provisionAdmin } from './auth';
-import { closeDatabase, initializeDatabase } from './db';
-import { checkEnvironment, startupMessage, useMigrationConnection } from './environment';
+import { provisionAdmin } from './auth.js';
+import { closeDatabase, initializeDatabase } from './db.js';
+import { checkEnvironment, startupMessage, useMigrationConnection } from './environment.js';
 
 try {
   useMigrationConnection();

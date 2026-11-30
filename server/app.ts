@@ -2,10 +2,10 @@ import { timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import path from 'node:path';
 import { ZodError } from 'zod';
-import { apiRouter } from './routes';
-import { digest, HttpError } from './auth';
-import { tenantResolver } from './tenancy';
-import { runMaintenance } from './maintenance';
+import { apiRouter } from './routes.js';
+import { digest, HttpError } from './auth.js';
+import { tenantResolver } from './tenancy.js';
+import { runMaintenance } from './maintenance.js';
 
 export function createApp() {
   const app = express();

@@ -1,5 +1,5 @@
-import { HttpError } from './auth';
-import { one, query, transaction } from './db';
+import { HttpError } from './auth.js';
+import { one, query, transaction } from './db.js';
 
 interface CreditBalance {
   periodStart: string;

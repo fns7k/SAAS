@@ -1,12 +1,12 @@
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
-import { getAIConfig } from './db';
-import { HttpError } from './auth';
-import { ragService } from './rag';
-import { handoffEngine } from './handoff';
-import { chargeAIRequest } from './ai-credits';
-import { getBranding } from './tenancy';
-import type { AIConfiguration, Message } from './types';
+import { getAIConfig } from './db.js';
+import { HttpError } from './auth.js';
+import { ragService } from './rag.js';
+import { handoffEngine } from './handoff.js';
+import { chargeAIRequest } from './ai-credits.js';
+import { getBranding } from './tenancy.js';
+import type { AIConfiguration, Message } from './types.js';
 
 const responseSchema = z.object({ replyText: z.string().trim().min(1).max(8000), detectedIntent: z.string().trim().min(1).max(100), confidenceScore: z.number().min(0).max(1), sourceNumbers: z.array(z.number().int().min(1).max(5)), requestsHuman: z.boolean(), requiresSources: z.boolean(), resolved: z.boolean() });
 

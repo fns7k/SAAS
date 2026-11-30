@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
-import { HttpError } from './auth';
-import { one, tenantId, vitazzaTenantId, withoutTenant, withTenant } from './db';
+import { HttpError } from './auth.js';
+import { one, tenantId, vitazzaTenantId, withoutTenant, withTenant } from './db.js';
 
 export const hostPattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 export const slugPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;

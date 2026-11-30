@@ -1,7 +1,7 @@
-import { HttpError } from './auth';
-import { conversationId } from './conversations';
-import { audit, one, query, rows, transaction } from './db';
-import type { AuditLog, Delivery, PrivacyRequest, ReportMetrics, User } from './types';
+import { HttpError } from './auth.js';
+import { conversationId } from './conversations.js';
+import { audit, one, query, rows, transaction } from './db.js';
+import type { AuditLog, Delivery, PrivacyRequest, ReportMetrics, User } from './types.js';
 
 export async function metrics(from?: string, to?: string): Promise<ReportMetrics> {
   const result = await one<ReportMetrics>(`

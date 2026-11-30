@@ -1,4 +1,4 @@
-import type { AIConfiguration, ConversationStatus, HandoffReasonType } from './types';
+import type { AIConfiguration, ConversationStatus, HandoffReasonType } from './types.js';
 
 const transitions: Record<ConversationStatus, ConversationStatus[]> = {
   BOT_ACTIVE: ['WAITING_FOR_HUMAN','HUMAN_ACTIVE','RESOLVED','CLOSED'],

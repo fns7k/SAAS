@@ -1,6 +1,6 @@
-import { applyAutomation } from './company';
-import { applyRetention } from './operations';
-import { one, rows, transaction, withTenant } from './db';
+import { applyAutomation } from './company.js';
+import { applyRetention } from './operations.js';
+import { one, rows, transaction, withTenant } from './db.js';
 
 export async function runMaintenance() {
   const tenants = await rows<{id:string}>('SELECT id FROM tenants WHERE active ORDER BY id');

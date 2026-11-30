@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFile, readdir } from 'node:fs/promises';
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
-import type { AIConfiguration, User } from './types';
+import type { AIConfiguration, User } from './types.js';
 
 const clients = new AsyncLocalStorage<PoolClient>();
 const tenantScopes = new AsyncLocalStorage<string | undefined>();
@@ -103,7 +103,7 @@ export async function initializeDatabase() {
     }
     const missingChunks = await rows<{ id: string; content: string }>(`SELECT id, content FROM knowledge_documents d
       WHERE d.tenant_id=active_tenant_id() AND NOT EXISTS (SELECT 1 FROM knowledge_chunks c WHERE c.document_id=d.id)`);
-    const { indexDocument } = await import('./rag');
+    const { indexDocument } = await import('./rag.js');
     for (const document of missingChunks) await indexDocument(document.id, document.content);
     await provisionAIConfig();
   });

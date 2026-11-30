@@ -1,7 +1,7 @@
-import { HttpError } from './auth';
-import { audit, one, query, rows, transaction } from './db';
-import { indexDocument } from './rag';
-import type { KnowledgeDocument, Product, User } from './types';
+import { HttpError } from './auth.js';
+import { audit, one, query, rows, transaction } from './db.js';
+import { indexDocument } from './rag.js';
+import type { KnowledgeDocument, Product, User } from './types.js';
 
 const documents = `id,title,category,content,source_url AS "sourceUrl", is_active AS "isActive",
   is_verified AS "isVerified", verification_notes AS "verificationNotes", created_at AS "createdAt", updated_at AS "updatedAt"`;

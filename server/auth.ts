@@ -1,8 +1,8 @@
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { Request, Response } from 'express';
-import { audit, one, query, transaction, vitazzaTenantId, withTenant } from './db';
-import type { User } from './types';
+import { audit, one, query, transaction, vitazzaTenantId, withTenant } from './db.js';
+import type { User } from './types.js';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }

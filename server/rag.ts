@@ -1,5 +1,5 @@
-import { query, rows } from './db';
-import type { SourceCitation } from './types';
+import { query, rows } from './db.js';
+import type { SourceCitation } from './types.js';
 
 export async function indexDocument(id: string, content: string) {
   const words = content.trim().split(/\s+/);

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { HttpError } from './auth';
-import { one, rows } from './db';
-import { getBranding, getPlan, legacyEnv } from './tenancy';
+import { HttpError } from './auth.js';
+import { one, rows } from './db.js';
+import { getBranding, getPlan, legacyEnv } from './tenancy.js';
 
 export const channels = ['widget', 'whatsapp', 'webhook', 'crm', 'erp'] as const;
 export type IntegrationChannel = typeof channels[number];

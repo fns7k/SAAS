@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { z } from 'zod';
-import { closeDatabase, one, query } from './db';
-import { checkEnvironment, startupMessage, useMigrationConnection } from './environment';
+import { closeDatabase, one, query } from './db.js';
+import { checkEnvironment, startupMessage, useMigrationConnection } from './environment.js';
 
 try {
   useMigrationConnection();

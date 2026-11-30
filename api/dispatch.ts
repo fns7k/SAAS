@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createApp } from '../server/app';
-import { checkEnvironment, startupMessage } from '../server/environment';
+import { createApp } from '../server/app.js';
+import { checkEnvironment, startupMessage } from '../server/environment.js';
 
 const app = createApp();
 

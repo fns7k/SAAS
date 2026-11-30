@@ -1,7 +1,7 @@
-import { HttpError } from './auth';
-import { audit, one, query, rows, transaction } from './db';
-import type { User } from './types';
-import { checkPlanLimit, requirePlanFeature } from './tenancy';
+import { HttpError } from './auth.js';
+import { audit, one, query, rows, transaction } from './db.js';
+import type { User } from './types.js';
+import { checkPlanLimit, requirePlanFeature } from './tenancy.js';
 
 export type CompanyKey = 'presentation'|'start'|'waiting'|'end'|'out_of_hours'|'interval'|'paused'|'holiday';
 export type CompanyConfig = {

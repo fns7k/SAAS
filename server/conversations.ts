@@ -1,12 +1,12 @@
-import { HttpError, digest } from './auth';
-import { audit, getAIConfig, one, query, rows, transaction } from './db';
-import { geminiService, withinBusinessHours } from './gemini';
-import { AICreditsExhausted } from './ai-credits';
-import { handoffEngine, type Handoff } from './handoff';
-import { sendWhatsApp } from './integrations';
-import { activeLimit, getCompany, isCompanyOpen } from './company';
-import { getBranding, getPlan } from './tenancy';
-import type { ChannelType, Conversation, ConversationStatus, InternalNote, Message, User } from './types';
+import { HttpError, digest } from './auth.js';
+import { audit, getAIConfig, one, query, rows, transaction } from './db.js';
+import { geminiService, withinBusinessHours } from './gemini.js';
+import { AICreditsExhausted } from './ai-credits.js';
+import { handoffEngine, type Handoff } from './handoff.js';
+import { sendWhatsApp } from './integrations.js';
+import { activeLimit, getCompany, isCompanyOpen } from './company.js';
+import { getBranding, getPlan } from './tenancy.js';
+import type { ChannelType, Conversation, ConversationStatus, InternalNote, Message, User } from './types.js';
 
 const conversationColumns = `
   'conv-' || c.id AS id, c.contact_id AS "contactId",
