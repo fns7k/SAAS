@@ -30,7 +30,7 @@ Abra [o painel da Vercel](https://vercel.com/dashboard), importe o repositório 
 |---|---|
 | `DATABASE_URL` | URL TLS de aplicação da tela **Connect** do provedor de banco |
 | `APP_URL` | Origem HTTPS da Vitazza, por exemplo `https://painel.exemplo.com.br` |
-| `SAAS_BASE_DOMAIN` | Sufixo dos endereços das empresas, por exemplo `clientes.exemplo.com.br` |
+| `SAAS_BASE_DOMAIN` | Sufixo dos endereços das novas empresas, por exemplo `clientes.exemplo.com.br`. A Vitazza pode operar inicialmente no endereço HTTPS da Vercel. |
 | `COOKIE_SECURE` | `true` |
 | `SESSION_SECRET` | Segredo aleatório de pelo menos 32 caracteres |
 | `GEMINI_API_KEY` e `GEMINI_MODEL` | Chave do Google AI Studio e modelo ativo na conta |

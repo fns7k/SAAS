@@ -31,7 +31,6 @@ export function checkEnvironment() {
       throw new Error('Para hospedagem pública, configure APP_URL com HTTPS e COOKIE_SECURE=true.');
     if (!config.SESSION_SECRET || config.SESSION_SECRET.length < 32)
       throw new Error('Configure SESSION_SECRET com pelo menos 32 caracteres aleatórios.');
-    if (!base) throw new Error('Configure SAAS_BASE_DOMAIN com o domínio-base dos ambientes de atendimento.');
   }
   if (config.SESSION_SECRET && config.SESSION_SECRET.length < 32)
     throw new Error('SESSION_SECRET precisa ter pelo menos 32 caracteres.');
