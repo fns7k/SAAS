@@ -1,9 +1,10 @@
 import { useState, useEffect, type FormEvent } from 'react';
-import { CalendarDays, LoaderCircle } from 'lucide-react';
+import { CalendarDays } from 'lucide-react';
 import { Navbar, type AIStatus } from './components/layout/Navbar';
 import { Sidebar, getView, navViews, viewAvailable, type NavView } from './components/layout/Sidebar';
 import { LoginView } from './components/layout/LoginView';
 import { Modal } from './components/layout/Modal';
+import { StartupScreen } from './components/layout/StartupScreen';
 import { InboxView } from './components/inbox/InboxView';
 import { WidgetSimulator } from './components/widget/WidgetSimulator';
 import { DashboardView } from './components/dashboard/DashboardView';
@@ -104,7 +105,7 @@ export default function App() {
     finally { setBusy(false); }
   }
 
-  if (user === undefined) return <p className="vz-session-loading" role="status"><LoaderCircle size={20} className="animate-spin" /> Verificando sessão…</p>;
+  if (user === undefined) return <StartupScreen message="Verificando sessão…" />;
   if (!user) return <LoginView onSubmit={login} busy={busy} error={error} />;
   if (master) return user.platformAdmin ? <MasterView onLogout={async () => { await api.logout(); setUser(null); }} />
     : <main className="vz-module-card m-6"><p role="alert">O Painel Dev é restrito à administração da plataforma.</p><a href="/" className="underline">Voltar ao atendimento</a></main>;

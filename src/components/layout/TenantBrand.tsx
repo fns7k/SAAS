@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api, type Branding } from '../../api/client';
+import { StartupScreen } from './StartupScreen';
 
 const BrandContext = createContext<{ brand: Branding; updateBrand: (brand: Branding) => void } | null>(null);
 
@@ -36,8 +37,6 @@ export function TenantBrand({ children, embedded }: { children: ReactNode; embed
     }
   }, [brand,embedded]);
 
-  if (!brand) return <main className="vz-session-loading" role={error ? 'alert' : 'status'}>
-    {error || 'Carregando atendimento…'}
-  </main>;
+  if (!brand) return <StartupScreen message={error || 'Carregando atendimento…'} error={Boolean(error)} />;
   return <BrandContext.Provider value={{brand,updateBrand}}>{children}</BrandContext.Provider>;
 }

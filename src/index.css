@@ -275,7 +275,6 @@ body:has(.vz-drawer[open]) { overflow: hidden; }
 .vz-drawer { inset: 0 auto 0 0; width: min(300px, 87vw); height: 100dvh; max-height: none; color: white; background: #152e24; }
 .vz-drawer .vz-icon-button { background: #ffffff0e; border-color: #ffffff30; color: white; }
 
-.vz-session-loading { min-height: 100dvh; display: flex; align-items: center; justify-content: center; gap: 9px; color: var(--vz-muted); }
 .vz-login {
   display: grid; grid-template-columns: minmax(380px, .86fr) minmax(0, 1.14fr); gap: 14px;
   width: min(100%, 1720px); margin-inline: auto; min-height: 100dvh; padding: 14px;

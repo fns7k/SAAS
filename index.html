@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#152e24" />
     <link rel="icon" type="image/svg+xml" href="/studios-circle.svg" />
+    <link rel="stylesheet" href="/startup.css" />
     <title>Circle Desk | Atendimento Inteligente</title>
     <meta name="description" content="Plataforma empresarial de atendimento automatizado com IA OpenAI, RAG sobre catálogo e sustentabilidade em vidro, triagem inteligente e central de atendimento humano para a Vitazza." />
     <meta property="og:title" content="Circle Desk | Atendimento Inteligente" />
@@ -14,9 +15,13 @@
   </head>
   <body>
     <div id="root">
-      <div role="status" style="min-height:100vh;display:grid;place-content:center;gap:10px;text-align:center;color:#52645b;font:14px Inter,system-ui,sans-serif">
-        <strong style="color:#152720;font-size:18px">Circle Desk</strong>
-        <span>Carregando a plataforma…</span>
+      <div class="cd-startup">
+        <div class="cd-startup-card">
+          <img src="/studios-circle.svg" alt="" width="54" height="54" />
+          <strong>Circle Desk</strong>
+          <p class="cd-startup-message" role="status">Carregando a plataforma…</p>
+          <div class="cd-startup-track" aria-hidden="true"><span></span></div>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
