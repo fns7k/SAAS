@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowRightLeft, PackageCheck, UserRoundPlus } from 'lucide-react';
+import { ArrowRightLeft, ChevronDown, PackageCheck, UserRoundPlus } from 'lucide-react';
 import { api } from '../../api/client';
 import type { Conversation, Delivery, Department, User } from '../../types';
 import { ModuleState } from '../layout/ModuleState';
@@ -106,6 +106,43 @@ export function HandoverView({ currentUser, users, onUserCreated, deliveriesAvai
 
 const roleLabels = { AGENT:'Atendente', SUPERVISOR:'Supervisor', AUDITOR:'Auditor', ADMIN:'Administrador da empresa' };
 
+function StaffDepartmentPicker({ departments, initialIds }: { departments: Department[]; initialIds?: string[] }) {
+  const [selected, setSelected] = useState(() => new Set(initialIds));
+  const summary = selected.size === 0 ? 'Selecionar setores' :
+    selected.size === 1 ? '1 setor selecionado' : `${selected.size} setores selecionados`;
+
+  return <fieldset className="min-w-0 text-sm">
+    <legend>Setores de trabalho</legend>
+    <details className="vz-sector-picker" onKeyDown={event => {
+      if (event.key !== 'Escape' || !event.currentTarget.open) return;
+      event.currentTarget.open = false;
+      event.currentTarget.querySelector('summary')?.focus();
+    }}>
+      <summary>
+        <span>{summary}</span><ChevronDown size={16} aria-hidden="true" />
+      </summary>
+      <div className="vz-sector-picker-panel">
+        <p className="vz-sector-picker-hint">Para atendentes, apenas os setores marcados ficam acessíveis na fila.</p>
+        {departments.length ? <div className="vz-sector-picker-options">
+          {departments.map(department => <label key={department.id}>
+            <input name="departmentIds" type="checkbox" value={department.id} checked={selected.has(department.id)}
+              onChange={event => {
+                const checked = event.currentTarget.checked;
+                setSelected(previous => {
+                  const next = new Set(previous);
+                  if (checked) next.add(department.id);
+                  else next.delete(department.id);
+                  return next;
+                });
+              }} />
+            <span>{department.name}</span>
+          </label>)}
+        </div> : <p className="vz-sector-picker-hint">Nenhum setor cadastrado.</p>}
+      </div>
+    </details>
+  </fieldset>;
+}
+
 function StaffManager({ departments,onSave }: { departments:Department[]; onSave:(user:User) => void }) {
   const [staff,setStaff] = useState<Awaited<ReturnType<typeof api.listStaff>>>([]);
   const [id,setId] = useState('');
@@ -150,13 +187,7 @@ function StaffManager({ departments,onSave }: { departments:Department[]; onSave
       <label className="text-sm">Perfil<select name="role" className={field} defaultValue={editing?.role ?? 'AGENT'}>
         {Object.entries(roleLabels).map(([key,label]) => <option value={key} key={key}>{label}</option>)}
       </select></label>
-      <fieldset className="space-y-1 text-sm">
-        <legend>Setores de trabalho</legend>
-        <p className="text-xs text-slate-600">Para atendentes, apenas os setores marcados ficam acessíveis na fila.</p>
-        {departments.map(department => <label className="block" key={department.id}>
-          <input name="departmentIds" type="checkbox" value={department.id} defaultChecked={editing?.departmentIds.includes(department.id)} /> {department.name}
-        </label>)}
-      </fieldset>
+      <StaffDepartmentPicker departments={departments} initialIds={editing?.departmentIds} />
       {editing && <label className="text-sm"><input name="active" type="checkbox" defaultChecked={editing.isActive} /> Conta ativa</label>}
       <button className={submit + ' self-end'} disabled={busy}>{editing ? 'Salvar colaborador' : 'Cadastrar colaborador'}</button>
     </form>

@@ -248,6 +248,25 @@ button:disabled { cursor: not-allowed; }
 }
 .vz-module-card .vz-form-field:focus { background: white; }
 .vz-module-card input[type="checkbox"] { accent-color: var(--vz-green); }
+.vz-sector-picker { margin-top: 5px; }
+.vz-sector-picker summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 39px;
+  padding: 7px 12px; border: 1px solid var(--input); border-radius: 8px;
+  background: var(--vz-surface); color: var(--vz-ink); list-style: none;
+}
+.vz-sector-picker summary::-webkit-details-marker { display: none; }
+.vz-sector-picker summary svg { flex: none; color: var(--vz-muted); }
+.vz-sector-picker[open] summary svg { transform: rotate(180deg); }
+.vz-sector-picker-panel {
+  margin-top: 6px; padding: 8px; border: 1px solid var(--vz-line); border-radius: 8px; background: var(--vz-surface);
+}
+.vz-sector-picker-hint { padding: 2px 5px 7px; color: var(--vz-muted); font-size: 12px; }
+.vz-sector-picker-options { display: grid; max-height: min(220px, 40dvh); overflow-y: auto; }
+.vz-sector-picker-options label {
+  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 7px; border-radius: 6px; cursor: pointer;
+}
+.vz-sector-picker-options label:hover { background: var(--vz-mint); }
+.vz-sector-picker-options input { flex: none; }
 .vz-section-note { padding: 13px; border-radius: 10px; background: #f4f7f3; color: var(--vz-muted); font-size: 13px; }
 
 .vz-drawer { position: fixed; border: 0; }
