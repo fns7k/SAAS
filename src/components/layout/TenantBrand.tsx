@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api, type Branding } from '../../api/client';
-import defaultFavicon from '../../assets/vitazza-symbol-green.png';
 
 const BrandContext = createContext<{ brand: Branding; updateBrand: (brand: Branding) => void } | null>(null);
 
@@ -30,9 +29,12 @@ export function TenantBrand({ children, embedded }: { children: ReactNode; embed
     root.dataset.brandTheme = brand.theme;
     document.title = (embedded ? 'Atendimento ' : 'Circle Desk | ') + brand.name;
     const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (favicon) {
+    if (favicon && brand.faviconUrl) {
       favicon.removeAttribute('type');
-      favicon.href = brand.faviconUrl || (brand.slug === 'vitazza' ? defaultFavicon : '/platform-icon.svg');
+      favicon.href = brand.faviconUrl;
+    } else if (favicon) {
+      favicon.type = 'image/jpeg';
+      favicon.href = '/circle-studios-favicon.jpg';
     }
   }, [brand,embedded]);
 
