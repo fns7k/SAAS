@@ -33,8 +33,8 @@ export function TenantBrand({ children, embedded }: { children: ReactNode; embed
       favicon.removeAttribute('type');
       favicon.href = brand.faviconUrl;
     } else if (favicon) {
-      favicon.type = 'image/jpeg';
-      favicon.href = '/circle-studios-favicon.jpg';
+      favicon.type = 'image/svg+xml';
+      favicon.href = '/circle-studios.svg';
     }
   }, [brand,embedded]);
 

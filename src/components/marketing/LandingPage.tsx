@@ -1,5 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowRight, Bot, Check, ChevronDown, MessageSquare, Palette, Send, ShieldCheck, Sparkles, Users } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowRight, ArrowUp, Bot, Check, ChevronDown, Menu, MessageSquare, Palette, Send, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
+import { Modal } from '../layout/Modal';
+import './landing.css';
 
 type Plan = {
   id:string; slug:string; name:string; monthlyPriceCents:number; setupFeeCents?:number|null; monthlyAICredits:number;
@@ -50,6 +52,12 @@ const faqs = [
   ['Como funciona a IA?','Ela consulta os documentos e produtos da empresa e encaminha para humanos quando necessário.'],
   ['O WhatsApp é oficial?','Sim, pela plataforma oficial da Meta e credenciais da própria empresa.'],
 ];
+const navigation = [
+  ['#recursos', 'Recursos'],
+  ['#como-funciona', 'Como funciona'],
+  ['#planos', 'Planos'],
+  ['#faq', 'FAQ'],
+] as const;
 
 function isPlan(value:unknown): value is Plan {
   if (!value || typeof value !== 'object') return false;
@@ -71,7 +79,9 @@ export function LandingPage() {
   const [plans,setPlans] = useState<Plan[]>([]);
   const [plansLoading,setPlansLoading] = useState(true);
   const [plansError,setPlansError] = useState('');
-  const [faq,setFaq] = useState<number|null>(null);
+  const site = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [modal,setModal] = useState(false);
   const [selectedPlanSlug,setSelectedPlanSlug] = useState('');
   const [selectedExtraPackage,setSelectedExtraPackage] = useState<ExtraPackageCode|''>('');
@@ -106,6 +116,19 @@ export function LandingPage() {
 
   useEffect(() => { void loadPlans(); }, []);
 
+  useEffect(() => {
+    if (!('IntersectionObserver' in window)) return;
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.setAttribute('data-visible', '');
+        observer.unobserve(entry.target);
+      }
+    }, { threshold: 0.12 });
+    site.current?.querySelectorAll('[data-reveal]:not([data-visible])').forEach(element => observer.observe(element));
+    return () => observer.disconnect();
+  }, [plansLoading, plans.length]);
+
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -136,51 +159,81 @@ export function LandingPage() {
     setLeadError('');
   }
 
-  return <main className="cd-site">
-    <header className="cd-site-header">
-      <a className="cd-site-logo" href="#inicio"><span>C</span> Circle Desk <small>by Circle Studios</small></a>
-      <nav><a href="#recursos">Recursos</a><a href="#como-funciona">Como funciona</a><a href="#planos">Planos</a><a href="#faq">FAQ</a></nav>
-      <div className="cd-site-actions"><a href="/login">Entrar</a><button onClick={()=>openLead()}>Solicitar demonstração</button></div>
+  return <div className="cd-site" ref={site} id="inicio">
+    <header className="cd-site-header" onKeyDown={event => {
+      if (event.key === 'Escape' && menuOpen) {
+        setMenuOpen(false);
+        menuButton.current?.focus();
+      }
+    }}>
+      <div className="cd-header-inner">
+        <a className="cd-site-logo" href="#inicio" onClick={() => setMenuOpen(false)}>
+          <img src="/circle-studios.svg" alt="" width={36} height={36} />
+          <span>Circle Desk<small>by Circle Studios</small></span>
+        </a>
+        <button type="button" className="cd-menu-toggle" ref={menuButton} aria-controls="cd-navigation" aria-expanded={menuOpen}
+          aria-label={menuOpen ? 'Fechar navegação' : 'Abrir navegação'} onClick={() => setMenuOpen(open => !open)}>
+          {menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
+        </button>
+        <div className="cd-navigation" id="cd-navigation" data-open={menuOpen}>
+          <nav aria-label="Navegação principal">
+            {navigation.map(([href, label]) => <a key={href} href={href} onClick={() => setMenuOpen(false)}>{label}</a>)}
+          </nav>
+          <div className="cd-site-actions">
+            <a className="cd-button cd-button-quiet" href="/login">Entrar</a>
+            <button className="cd-button" type="button" onClick={() => {setMenuOpen(false);openLead();}}>Solicitar demonstração</button>
+          </div>
+        </div>
+      </div>
     </header>
-    <section id="inicio" className="cd-site-hero">
-      <div>
+    <main>
+    <section className="cd-site-hero">
+      <div className="cd-site-hero-copy">
         <p className="cd-site-kicker">Atendimento omnichannel com inteligência</p>
         <h1>Atenda com IA.<br/><span>Conquiste com pessoas.</span></h1>
         <p>O Circle Desk reúne chat, WhatsApp, equipe humana e conhecimento da sua empresa em uma central simples de operar.</p>
-        <div className="cd-site-hero-actions"><button onClick={()=>openLead()}>Começar agora <ArrowRight size={17}/></button><a href="#como-funciona">Ver demonstração <ArrowRight size={17}/></a></div>
+        <div className="cd-site-hero-actions">
+          <button className="cd-button" type="button" onClick={()=>openLead()}>Começar agora <ArrowRight size={17} aria-hidden="true" /></button>
+          <a className="cd-button cd-button-quiet" href="#como-funciona">Ver demonstração <ArrowRight size={17} aria-hidden="true" /></a>
+        </div>
         <div className="cd-trust"><ShieldCheck size={16}/> Dados isolados por empresa · White-Label</div>
       </div>
       <div className="cd-mockup"><div className="cd-mockup-top"><i/><i/><i/><b>Central Humana</b></div><div className="cd-mockup-body"><aside><i/><i/><i/><i/></aside><div><small>ATENDIMENTO EM ANDAMENTO</small><h3>Como podemos ajudar?</h3><div className="cd-chat-line"/><div className="cd-chat-line short"/><div className="cd-chat-card"><Bot size={16}/> IA respondeu com base no catálogo</div></div></div></div>
     </section>
-    <section className="cd-site-strip"><div><strong>Menos espera.</strong><span>Respostas mais rápidas.</span></div><div><strong>24/7 com IA.</strong><span>Humano quando importa.</span></div><div><strong>Uma operação.</strong><span>Todos os setores conectados.</span></div></section>
+    <section className="cd-site-strip"><div data-reveal><strong>Menos espera.</strong><span>Respostas mais rápidas.</span></div><div data-reveal><strong>24/7 com IA.</strong><span>Humano quando importa.</span></div><div data-reveal><strong>Uma operação.</strong><span>Todos os setores conectados.</span></div></section>
     <section id="recursos" className="cd-site-section">
-      <p className="cd-site-kicker">Tudo em um só lugar</p><h2>Uma plataforma que acompanha<br/>o ritmo da sua empresa.</h2>
-      <div className="cd-feature-grid-light">{features.map(([title,description,Icon])=><article key={title}><span><Icon size={20}/></span><h3>{title}</h3><p>{description}</p></article>)}</div>
+      <div data-reveal><p className="cd-site-kicker">Tudo em um só lugar</p><h2>Uma plataforma que acompanha<br/>o ritmo da sua empresa.</h2></div>
+      <div className="cd-feature-grid-light">{features.map(([title,description,Icon])=><article key={title} data-reveal><span><Icon size={20} aria-hidden="true" /></span><h3>{title}</h3><p>{description}</p></article>)}</div>
     </section>
     <section id="como-funciona" className="cd-site-section cd-how">
-      <p className="cd-site-kicker">Como funciona</p><h2>Do primeiro acesso ao atendimento<br/>em poucos passos.</h2>
-      <div className="cd-steps"><div><b>01</b><h3>Crie sua empresa</h3><p>Personalize logo, cores, setores e equipe.</p></div><div><b>02</b><h3>Conecte seu conhecimento</h3><p>Adicione documentos, produtos e canais.</p></div><div><b>03</b><h3>Atenda e cresça</h3><p>IA e equipe trabalham juntas.</p></div></div>
+      <div data-reveal><p className="cd-site-kicker">Como funciona</p><h2>Do primeiro acesso ao atendimento<br/>em poucos passos.</h2></div>
+      <div className="cd-steps"><div data-reveal><b>01</b><h3>Crie sua empresa</h3><p>Personalize logo, cores, setores e equipe.</p></div><div data-reveal><b>02</b><h3>Conecte seu conhecimento</h3><p>Adicione documentos, produtos e canais.</p></div><div data-reveal><b>03</b><h3>Atenda e cresça</h3><p>IA e equipe trabalham juntas.</p></div></div>
     </section>
     <section id="planos" className="cd-site-section">
-      <p className="cd-site-kicker">Planos para cada momento</p><h2>Comece do seu jeito.</h2>
+      <div data-reveal><p className="cd-site-kicker">Planos para cada momento</p><h2>Comece do seu jeito.</h2></div>
       <div className="cd-plans" aria-busy={plansLoading}>
         {plansLoading ? <p role="status">Carregando planos...</p> : plansError ?
-          <div role="alert"><p>{plansError}</p><button type="button" onClick={()=>void loadPlans()}>Tentar novamente</button></div> :
-          orderedPlans.length ? orderedPlans.map(plan=><article key={plan.id} className={plan.slug==='profissional'?'featured':''}>
-            {plan.slug==='profissional'&&<label>Mais escolhido</label>}
-            <h3>{planTitles[plan.slug]}</h3>
-            <div className="cd-price">{plan.slug==='enterprise'?'A partir de ':''}{currency.format(plan.monthlyPriceCents/100)}<small>/mês</small></div>
+          <div role="alert"><p>{plansError}</p><button className="cd-button mt-3" type="button" onClick={()=>void loadPlans()}>Tentar novamente</button></div> :
+          orderedPlans.length ? orderedPlans.map(plan=><article key={plan.id} data-reveal className={plan.slug==='profissional'?'featured':''}>
+            <header className="cd-plan-heading">
+              <h3>{planTitles[plan.slug]}</h3>
+              {plan.slug==='profissional'&&<span className="cd-plan-badge">Mais escolhido</span>}
+            </header>
+            <div className="cd-price">
+              {plan.slug==='enterprise'&&<span className="cd-price-prefix">A partir de</span>}
+              <span className="cd-price-amount">{currency.format(plan.monthlyPriceCents/100)} <small>/mês</small></span>
+            </div>
             <p className="cd-plan-setup text-sm text-slate-600">{plan.setupFeeCents == null ? 'Implantação sob consulta' :
               `Implantação única: ${currency.format(plan.setupFeeCents/100)}`}</p>
-            <ul>{planBenefits[plan.slug].map(benefit=><li key={benefit}><Check size={15}/><span>{benefit}</span></li>)}</ul>
-            <button onClick={()=>openLead(plan.slug)}>{plan.slug==='enterprise'?'Falar com vendas':'Contratar '+(plan.slug==='essencial'?'Essencial':'Profissional')} <ArrowRight size={16}/></button>
+            <ul>{planBenefits[plan.slug].map(benefit=><li key={benefit}><Check size={15} aria-hidden="true"/><span>{benefit}</span></li>)}</ul>
+            <button type="button" className="cd-button cd-plan-action" onClick={()=>openLead(plan.slug)}>{plan.slug==='enterprise'?'Falar com vendas':'Contratar '+planTitles[plan.slug]} <ArrowRight size={16} aria-hidden="true"/></button>
           </article>) : <p role="status">Os planos ainda não estão publicados. Solicite uma demonstração para conversar com nossa equipe.</p>}
       </div>
-      {!plansLoading&&!plansError&&orderedPlans.length>0&&<div className="cd-plan-extras mt-5 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-slate-600">
+      {!plansLoading&&!plansError&&orderedPlans.length>0&&<div data-reveal className="cd-plan-extras mt-5 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-slate-600">
         <p>Quando o saldo mensal acabar, é possível comprar recargas avulsas de Créditos de IA. Os créditos extras não expiram.</p>
         <p>Os valores exibidos são mensais. A plataforma não oferece contratação anual neste momento; consulte a equipe sobre condições de implantação em contratos anuais.</p>
       </div>}
-      <div id="creditos-extras" className="mt-10 rounded-2xl border border-blue-100 bg-blue-50 p-6">
+      <div id="creditos-extras" data-reveal className="mt-10 rounded-2xl border border-blue-100 bg-blue-50 p-6">
         <p className="cd-site-kicker">Créditos que não expiram</p>
         <h3 className="mt-2 text-2xl font-bold">Pacotes Extras de Créditos de IA</h3>
         <p className="mt-2 max-w-2xl text-sm text-slate-600">Ao terminar o saldo mensal, os créditos extras entram automaticamente no consumo. Eles não expiram e são usados depois da franquia mensal.</p>
@@ -189,26 +242,36 @@ export function LandingPage() {
             <h4 className="font-bold">+{pack.credits.toLocaleString('pt-BR')} Créditos de IA</h4>
             <p className="mt-2 text-2xl font-extrabold text-blue-700">{currency.format(pack.priceCents/100)}</p>
             <p className="text-sm text-slate-600">Recarga única · não expira</p>
-            <button type="button" className="mt-4 w-full" onClick={()=>openLead('',pack.code)}>Solicitar pacote <ArrowRight size={16}/></button>
+            <button type="button" className="cd-button cd-plan-action mt-4" onClick={()=>openLead('',pack.code)}>Solicitar pacote <ArrowRight size={16} aria-hidden="true"/></button>
           </article>)}
         </div>
       </div>
     </section>
     <section id="faq" className="cd-site-section cd-faq">
-      <p className="cd-site-kicker">Perguntas frequentes</p><h2>Você pergunta.<br/>A gente explica.</h2>
-      {faqs.map(([question,answer],index)=><button className="cd-faq-item" key={question} aria-expanded={faq===index} onClick={()=>setFaq(faq===index?null:index)}>
-        <span><strong>{question}</strong>{faq===index&&<em>{answer}</em>}</span><ChevronDown size={18}/>
-      </button>)}
+      <div data-reveal><p className="cd-site-kicker">Perguntas frequentes</p><h2>Você pergunta.<br/>A gente explica.</h2></div>
+      {faqs.map(([question,answer])=><details className="cd-faq-item" key={question} name="cd-faq" data-reveal>
+        <summary>{question}<ChevronDown size={18} aria-hidden="true" /></summary>
+        <p>{answer}</p>
+      </details>)}
     </section>
+    </main>
     <footer className="cd-site-footer">
-      <div><a className="cd-site-logo" href="#inicio"><span>C</span> Circle Desk</a><p>Atendimento inteligente para empresas.</p></div>
-      <div><strong>Circle Studios</strong><a href="/login">Entrar na plataforma</a><a href="#recursos">Recursos</a></div>
-      <div><strong>Acessos</strong><a href="https://app.circledesk.com.br">app.circledesk.com.br</a><a href="https://widget.circledesk.com.br">widget.circledesk.com.br</a></div>
-      <small>© {new Date().getFullYear()} Circle Studios</small>
+      <div className="cd-footer-inner" data-reveal>
+        <div className="cd-footer-brand">
+          <a className="cd-site-logo" href="#inicio"><img src="/circle-studios.svg" alt="" width={36} height={36} /><span>Circle Desk<small>by Circle Studios</small></span></a>
+          <p>Atendimento inteligente para empresas.</p>
+        </div>
+        <nav aria-label="Produto"><strong>Produto</strong>{navigation.map(([href, label]) => <a key={href} href={href}>{label}</a>)}</nav>
+        <nav aria-label="Acessos"><strong>Acessos</strong><a href="/login">Entrar na plataforma</a><a href="/widget">Widget de atendimento</a><button type="button" onClick={() => openLead()}>Solicitar demonstração</button></nav>
+        <div className="cd-footer-bottom">
+          <small>© {new Date().getFullYear()} Circle Studios</small>
+          <a href="#inicio">Voltar ao topo <ArrowUp size={15} aria-hidden="true" /></a>
+        </div>
+      </div>
     </footer>
-    {modal&&<div className="cd-lead-overlay"><form className="cd-lead-form" onSubmit={submit}>
-      <button type="button" className="cd-close" onClick={closeModal} aria-label="Fechar">×</button>
-      {sent ? <><Sparkles size={30}/><h2>Recebemos seu interesse!</h2><p>Nosso time entrará em contato.</p><button type="button" onClick={closeModal}>Fechar</button></> :
+    {modal&&<Modal className="cd-lead-dialog" label="Solicite uma demonstração" onClose={closeModal}><form className="cd-lead-form" onSubmit={submit}>
+      <button type="button" className="cd-close" onClick={closeModal} aria-label="Fechar"><X size={20} aria-hidden="true" /></button>
+      {sent ? <><Sparkles size={30} aria-hidden="true"/><h2>Recebemos seu interesse!</h2><p>Nosso time entrará em contato.</p><button className="cd-button" type="button" onClick={closeModal}>Fechar</button></> :
         <><p className="cd-site-kicker">Fale com nosso time</p><h2>Solicite uma demonstração</h2>
           {leadError&&<p role="alert">{leadError}</p>}
           <input name="name" placeholder="Seu nome" required maxLength={160}/>
@@ -220,8 +283,8 @@ export function LandingPage() {
             <option value="">Pacote extra (opcional)</option>{extraPackages.map(pack=><option key={pack.code} value={pack.code}>+{pack.credits.toLocaleString('pt-BR')} créditos · {currency.format(pack.priceCents/100)}</option>)}
           </select>
           <textarea name="message" placeholder="Conte sobre sua operação" rows={3} maxLength={4000}/>
-          <button disabled={busy}>{busy?'Enviando...':'Enviar solicitação'} <ArrowRight size={16}/></button>
+          <button className="cd-button" type="submit" disabled={busy}>{busy?'Enviando...':'Enviar solicitação'} <ArrowRight size={16} aria-hidden="true" /></button>
         </>}
-    </form></div>}
-  </main>;
+    </form></Modal>}
+  </div>;
 }

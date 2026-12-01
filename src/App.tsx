@@ -1,5 +1,5 @@
 import { useState, useEffect, type FormEvent } from 'react';
-import { CalendarDays, FlaskConical, LoaderCircle, X } from 'lucide-react';
+import { CalendarDays, LoaderCircle } from 'lucide-react';
 import { Navbar, type AIStatus } from './components/layout/Navbar';
 import { Sidebar, getView, viewAvailable, type NavView } from './components/layout/Sidebar';
 import { LoginView } from './components/layout/LoginView';
@@ -35,7 +35,6 @@ export default function App() {
   const [waiting, setWaiting] = useState<number>();
   const [pollMs, setPollMs] = useState(5000);
   const [aiStatus, setAIStatus] = useState(checkingAI);
-  const [widget, setWidget] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -170,9 +169,8 @@ export default function App() {
     <div className="vz-workspace">
       <Navbar currentUser={user} currentView={view} aiStatus={aiStatus} waiting={waiting}
         onOpenMenu={() => setMenuOpen(true)} onQueue={() => navigate('inbox')}
-        onNavigate={navigate}
-        onOpenWidgetModal={plan?.siteChat ? () => setWidget(true) : undefined} onLogout={async () => {
-      try { await api.logout(); setUser(null); setView('inbox'); setWidget(false); setUsers([]); setWaiting(undefined); setAIStatus(checkingAI); setError(''); }
+        onNavigate={navigate} onLogout={async () => {
+      try { await api.logout(); setUser(null); setView('inbox'); setUsers([]); setWaiting(undefined); setAIStatus(checkingAI); setError(''); }
       catch (err) { setError(err instanceof Error ? err.message : String(err)); }
       }} />
       <main className="vz-main" id="main-content">
@@ -188,12 +186,5 @@ export default function App() {
         <div className="vz-page-content" data-view={view}>{viewAvailable(view,plan) ? pages[view] : <p className="vz-module-card">Recurso indisponível no plano contratado.</p>}</div>
       </main>
     </div>
-    {widget && plan?.siteChat && <Modal label="Simular Widget do Site" className="vz-widget-modal" onClose={() => setWidget(false)}>
-      <header>
-        <h2><FlaskConical size={18} aria-hidden="true" /> Simulador do Widget</h2>
-        <button type="button" className="vz-icon-button" aria-label="Fechar simulador" onClick={() => setWidget(false)}><X size={20} aria-hidden="true" /></button>
-      </header>
-      <div className="vz-widget-modal-content"><WidgetSimulator compact /></div>
-    </Modal>}
   </div>;
 }

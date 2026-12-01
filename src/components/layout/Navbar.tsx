@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Bell, ChevronDown, ChevronRight, FlaskConical, LogOut, Menu, Copy, Check, Phone } from 'lucide-react';
+import { ArrowUpRight, Bell, Building2, ChevronDown, ChevronRight, ClipboardList, CreditCard, LogOut, Menu, Copy, Check, Phone, Settings2, ShieldCheck, Sparkles, UsersRound } from 'lucide-react';
 import type { User } from '../../types';
 import { Brand } from './Brand';
 import { getView, type NavView } from './Sidebar';
@@ -7,8 +7,16 @@ import { getView, type NavView } from './Sidebar';
 export type AIStatus = { label: string; detail: string; state: 'configured' | 'disabled' | 'unknown' };
 
 const roles: Record<User['role'], string> = { ADMIN: 'Administrador', SUPERVISOR: 'Supervisor', AGENT: 'Operador', AUDITOR: 'Auditor' };
+const profileLinks = [
+  { view: 'company', title: 'Conta', icon: Building2 },
+  { view: 'finance', title: 'Painel financeiro', icon: CreditCard },
+  { view: 'handover', title: 'Cadastrar usuários', icon: UsersRound },
+  { view: 'audit', title: 'Logs', icon: ClipboardList },
+  { view: 'integrations', title: 'Segurança', icon: ShieldCheck },
+  { view: 'dashboard', title: 'Lançamentos e atualizações', icon: Sparkles },
+] as const;
 
-export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu, onQueue, onLogout, onOpenWidgetModal, onNavigate }: {
+export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu, onQueue, onLogout, onNavigate }: {
   currentUser: User;
   currentView: NavView;
   aiStatus: AIStatus;
@@ -16,8 +24,7 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
   onOpenMenu: () => void;
   onQueue: () => void;
   onLogout: () => void;
-  onOpenWidgetModal?: () => void;
-  onNavigate?: (view: NavView) => void;
+  onNavigate: (view: NavView) => void;
 }) {
   const header = useRef<HTMLElement>(null);
   const [account,setAccount]=useState<{name:string;id:string;canSwitch:boolean}>();
@@ -44,8 +51,9 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
       if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
       header.current?.querySelectorAll<HTMLDetailsElement>('details[open]').forEach(menu => {
         if (event instanceof PointerEvent && event.target instanceof Node && menu.contains(event.target)) return;
+        const restoreFocus = event instanceof KeyboardEvent && menu.contains(document.activeElement);
         menu.open = false;
-        if (event instanceof KeyboardEvent && menu.contains(document.activeElement)) menu.querySelector('summary')?.focus();
+        if (restoreFocus) menu.querySelector('summary')?.focus();
       });
     }
     document.addEventListener('pointerdown', closeMenus);
@@ -58,6 +66,11 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
 
   const initials = currentUser.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
   const view = getView(currentView);
+  function openPage(button: HTMLButtonElement, target: NavView) {
+    button.closest('details')?.removeAttribute('open');
+    onNavigate(target);
+  }
+
   return <header className="vz-navbar" ref={header}>
     <div className="vz-mobile-brand">
       <button className="vz-icon-button" type="button" onClick={onOpenMenu} aria-label="Abrir menu"><Menu size={21} /></button>
@@ -67,19 +80,32 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
       <span>{view.section}</span><ChevronRight size={14} aria-hidden="true" /><strong>{view.title}</strong>
     </div>
     <div className="vz-nav-actions">
-      <details className="vz-popover"><summary className="vz-simulator-button">Canais <ChevronDown size={14}/></summary><div className="vz-popover-panel"><strong>Status dos canais</strong>{channelsUnavailable?<p role="status">Status dos canais indisponível.</p>:channels.length===0?<p role="status">Carregando status dos canais…</p>:channels.map(channel=><p key={channel.channel} className="flex items-center justify-between gap-3"><span>{channel.channel}</span><small>{channel.active}/{channel.total} · {channel.connected?'Conectado':channel.configured?'Desconectado':'Não configurado'}</small></p>)}<button type="button" onClick={()=>onNavigate?.('calls')}><Phone size={15}/> Webphone</button><button type="button" onClick={()=>onNavigate?.('integrations')}><ArrowUpRight size={15}/> Configurar canais</button></div></details>
+      <details className="vz-popover">
+        <summary className="vz-channels-trigger">Canais <ChevronDown size={14} aria-hidden="true" /></summary>
+        <div className="vz-popover-panel">
+          <strong className="vz-popover-title">Status dos canais</strong>
+          {channelsUnavailable ? <p role="status">Status dos canais indisponível.</p> :
+            channels.length === 0 ? <p role="status">Carregando status dos canais…</p> :
+            <ul className="vz-channel-list">{channels.map(channel => <li key={channel.channel}>
+              <span>{channel.channel}</span>
+              <small data-connected={channel.connected}>{channel.active}/{channel.total} · {channel.connected ? 'Conectado' :
+                channel.configured ? 'Desconectado' : 'Não configurado'}</small>
+            </li>)}</ul>}
+          <div className="vz-popover-actions">
+            <button type="button" onClick={event => openPage(event.currentTarget, 'calls')}><Phone size={16} aria-hidden="true" /> Webphone</button>
+            <button type="button" onClick={event => openPage(event.currentTarget, 'integrations')}><Settings2 size={16} aria-hidden="true" /> Configurar canais</button>
+          </div>
+        </div>
+      </details>
       <span className="vz-ai-status" data-state={aiStatus.state} role="status" aria-label={aiStatus.detail} title={aiStatus.detail}>
         <span aria-hidden="true" /> <span className="vz-ai-label">{aiStatus.label}</span>
       </span>
-      {onOpenWidgetModal && <button className="vz-simulator-button" type="button" aria-label="Abrir simulador do widget" onClick={onOpenWidgetModal}>
-        <FlaskConical size={16} aria-hidden="true" /><span>Simular widget</span>
-      </button>}
       <details className="vz-popover">
         <summary className="vz-icon-button vz-bell" aria-label={waiting ? `Notificações. ${waiting} em espera` : 'Notificações'}>
           <Bell size={19} aria-hidden="true" />{!!waiting && <i aria-hidden="true" />}
         </summary>
         <div className="vz-popover-panel">
-          <strong>Notificações da fila</strong>
+          <strong className="vz-popover-title">Notificações da fila</strong>
           <p>{waiting === undefined ? 'O status da fila está indisponível.' : waiting === 0 ? 'Nenhuma conversa aguarda atendimento.' :
             waiting === 1 ? '1 conversa aguarda atendimento.' : `${waiting} conversas aguardam atendimento.`}</p>
           <button type="button" onClick={event => {
@@ -95,12 +121,27 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
           <ChevronDown size={14} className="vz-profile-chevron" aria-hidden="true" />
         </summary>
         <div className="vz-popover-panel">
-          <strong>{account?.name||'Conta da empresa'}</strong>
-          <p>ID {account?.id||'—'} <button type="button" aria-label="Copiar ID da conta" onClick={()=>{if(account)void navigator.clipboard.writeText(account.id).then(()=>setCopied(true));}}>{copied?<Check size={14}/>:<Copy size={14}/>}</button></p>
-          <strong>{currentUser.name}</strong>
-          <p>{currentUser.department} · {roles[currentUser.role]}</p>
-          <button type="button" onClick={()=>onNavigate?.('company')}>Conta</button><button type="button" onClick={()=>onNavigate?.('finance')}>Painel financeiro</button><button type="button" onClick={()=>onNavigate?.('handover')}>Cadastrar usuários</button><button type="button" onClick={()=>onNavigate?.('audit')}>Logs</button><button type="button" onClick={()=>onNavigate?.('integrations')}>Segurança</button><button type="button" onClick={()=>onNavigate?.('dashboard')}>Lançamentos e atualizações</button>
-          <button type="button" onClick={onLogout}><LogOut size={16} aria-hidden="true" /> Sair da conta</button>
+          <div className="vz-popover-account">
+            <strong className="vz-popover-title">{account?.name || 'Conta da empresa'}</strong>
+            {account && <div className="vz-account-id">
+              <span>ID <code>{account.id}</code></span>
+              <button type="button" className="vz-copy-id" aria-label={copied ? 'ID copiado' : 'Copiar ID da conta'}
+                title={copied ? 'ID copiado' : 'Copiar ID da conta'} onClick={() => {
+                  void navigator.clipboard.writeText(account.id).then(() => setCopied(true)).catch(() => setCopied(false));
+                }}>
+                {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+              </button>
+            </div>}
+          </div>
+          <div className="vz-popover-user">
+            <strong>{currentUser.name}</strong>
+            <p>{currentUser.department} · {roles[currentUser.role]}</p>
+          </div>
+          <div className="vz-popover-actions">
+            {profileLinks.map(({ view: target, title, icon: Icon }) => <button key={target + title} type="button"
+              onClick={event => openPage(event.currentTarget, target)}><Icon size={16} aria-hidden="true" />{title}</button>)}
+            <button className="vz-logout-action" type="button" onClick={onLogout}><LogOut size={16} aria-hidden="true" /> Sair da conta</button>
+          </div>
         </div>
       </details>
     </div>
