@@ -170,8 +170,8 @@ export function LandingPage() {
     }}>
       <div className="cd-header-inner">
         <a className="cd-site-logo" href="#inicio" onClick={() => setMenuOpen(false)}>
-          <img src="/circle-studios.svg" alt="" width={36} height={36} />
-          <span>Circle Desk<small>by Circle Studios</small></span>
+          <img src="/studios-circle.svg" alt="" width={36} height={36} />
+          <span>Circle Desk<small>by Studios Circle</small></span>
         </a>
         <button type="button" className="cd-menu-toggle" ref={menuButton} aria-controls="cd-navigation" aria-expanded={menuOpen}
           aria-label={menuOpen ? 'Fechar navegação' : 'Abrir navegação'} onClick={() => setMenuOpen(open => !open)}>
@@ -260,13 +260,13 @@ export function LandingPage() {
     <footer className="cd-site-footer">
       <div className="cd-footer-inner" data-reveal>
         <div className="cd-footer-brand">
-          <a className="cd-site-logo" href="#inicio"><img src="/circle-studios.svg" alt="" width={36} height={36} /><span>Circle Desk<small>by Circle Studios</small></span></a>
+          <a className="cd-site-logo" href="#inicio"><img src="/studios-circle.svg" alt="" width={36} height={36} /><span>Circle Desk<small>by Studios Circle</small></span></a>
           <p>Atendimento inteligente para empresas.</p>
         </div>
         <nav aria-label="Produto"><strong>Produto</strong>{navigation.map(([href, label]) => <a key={href} href={href}>{label}</a>)}</nav>
         <nav aria-label="Acessos"><strong>Acessos</strong><a href="/login">Entrar na plataforma</a><a href="/widget">Widget de atendimento</a><button type="button" onClick={() => openLead()}>Solicitar demonstração</button></nav>
         <div className="cd-footer-bottom">
-          <small>© {new Date().getFullYear()} Circle Studios</small>
+          <small>© {new Date().getFullYear()} Studios Circle</small>
           <a href="#inicio">Voltar ao topo <ArrowUp size={15} aria-hidden="true" /></a>
         </div>
       </div>

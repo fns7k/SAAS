@@ -111,7 +111,7 @@ export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, on
       </nav>
       {platformAdmin && <a href="/master" className="block rounded-lg border border-white/20 px-3 py-2 text-sm text-white">Painel Dev</a>}
       <a className="vz-sidebar-product" href="/site">
-        <img src="/circle-studios.svg" alt="" width={28} height={28} />
+        <img src="/studios-circle.svg" alt="" width={28} height={28} />
         <span><strong>Circle Desk</strong><small>Conhecer o produto</small></span>
         <ArrowUpRight size={16} aria-hidden="true" />
       </a>

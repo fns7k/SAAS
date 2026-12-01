@@ -32,7 +32,7 @@ export function TenantBrand({ children, embedded }: { children: ReactNode; embed
       favicon.href = brand.faviconUrl;
     } else if (favicon) {
       favicon.type = 'image/svg+xml';
-      favicon.href = '/circle-studios.svg';
+      favicon.href = '/studios-circle.svg';
     }
   }, [brand,embedded]);
 

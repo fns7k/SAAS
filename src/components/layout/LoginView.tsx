@@ -41,7 +41,7 @@ export function WorkspaceLogin() {
 
   return <main className="cd-workspace-login">
     <section aria-labelledby="workspace-title">
-      <div className="cd-workspace-brand"><img src="/circle-studios.svg" alt="" width="36" height="36" /> Circle Desk</div>
+      <div className="cd-workspace-brand"><img src="/studios-circle.svg" alt="" width="36" height="36" /> Circle Desk</div>
       <h1 id="workspace-title">Encontre sua empresa</h1>
       <p>Digite o código da sua empresa para abrir a tela de login da sua equipe.</p>
       <form onSubmit={findCompany} aria-busy={busy}>
@@ -52,7 +52,7 @@ export function WorkspaceLogin() {
       </form>
       <a href="/site">Conheça o Circle Desk</a>
     </section>
-    <footer>Circle Studios</footer>
+    <footer>Studios Circle</footer>
   </main>;
 }
 
