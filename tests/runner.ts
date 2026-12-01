@@ -133,6 +133,7 @@ async function run() {
     assert.equal(emptyMetrics.avgFirstResponseTimeSeconds,null);
     console.log('✓ Migrações idempotentes, autenticação e banco vazio');
 
+    await call('/company/departments',201,{ ...staff, body:{ name:'SAC' } });
     const agent = (await call<User>('/auth/users',201,{ ...staff, body: { name: 'Atendente de teste', email: 'agent@example.test',
       password: 'teste-agente-2026', role: 'AGENT', department: 'SAC' } })).data;
     const agentLogin = await call('/auth/login',200,{ body: { email: agent.email, password: 'teste-agente-2026' } });
@@ -365,14 +366,14 @@ async function run() {
     const grantBody = { credits: 2, reference: 'pedido-teste' };
     await call(grantPath,403,{ ...staff, body: grantBody });
     await query('INSERT INTO platform_administrators(user_id) VALUES ($1)', [admin.id]);
-    const commercialLead=(await call<{id:string}>('/public/leads',201,{body:{
+    const {lead:commercialLead}=(await call<{lead:{id:string}}>('/public/leads',201,{body:{
       name:'Demonstração teste',company:'Empresa teste',whatsapp:'+5511999999999',email:'lead@example.test',
       planSlug:'essencial',message:'Interesse em demonstração',
     }})).data;
     await call('/master/commercial-leads/'+commercialLead.id,200,{...staff,method:'PATCH',body:{status:'CONTACTED'}});
     assert.ok((await call<Array<{id:string;status:string}>>('/master/commercial-leads',200,staff))
       .data.some(lead=>lead.id===commercialLead.id&&lead.status==='CONTACTED'));
-    const packageLead=(await call<{id:string}>('/public/leads',201,{body:{
+    const {lead:packageLead}=(await call<{lead:{id:string}}>('/public/leads',201,{body:{
       name:'Recarga teste',company:'Empresa teste',whatsapp:'+5511999999999',email:'recarga@example.test',
       extraPackage:'credits-3000',message:'Solicitação de recarga',
     }})).data;
