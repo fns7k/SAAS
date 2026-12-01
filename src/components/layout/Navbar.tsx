@@ -6,7 +6,7 @@ import { getView, type NavView } from './Sidebar';
 
 export type AIStatus = { label: string; detail: string; state: 'configured' | 'disabled' | 'unknown' };
 
-const roles: Record<User['role'], string> = { ADMIN: 'Administrador', SUPERVISOR: 'Supervisor', AGENT: 'Operador', AUDITOR: 'Auditor' };
+const roles: Record<User['role'], string> = { ADMIN: 'Administrador', SUPERVISOR: 'Supervisor', AGENT: 'Atendente', AUDITOR: 'Auditor' };
 const profileLinks = [
   { view: 'company', title: 'Conta', icon: Building2 },
   { view: 'finance', title: 'Painel financeiro', icon: CreditCard },

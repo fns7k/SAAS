@@ -104,7 +104,7 @@ export function HandoverView({ currentUser, users, onUserCreated, deliveriesAvai
   </section>;
 }
 
-const roleLabels = { AGENT:'Atendente', SUPERVISOR:'Gerente', AUDITOR:'Auditor', ADMIN:'Administrador da empresa' };
+const roleLabels = { AGENT:'Atendente', SUPERVISOR:'Supervisor', AUDITOR:'Auditor', ADMIN:'Administrador da empresa' };
 
 function StaffManager({ departments,onSave }: { departments:Department[]; onSave:(user:User) => void }) {
   const [staff,setStaff] = useState<Awaited<ReturnType<typeof api.listStaff>>>([]);
@@ -152,6 +152,7 @@ function StaffManager({ departments,onSave }: { departments:Department[]; onSave
       </select></label>
       <fieldset className="space-y-1 text-sm">
         <legend>Setores de trabalho</legend>
+        <p className="text-xs text-slate-600">Para atendentes, apenas os setores marcados ficam acessíveis na fila.</p>
         {departments.map(department => <label className="block" key={department.id}>
           <input name="departmentIds" type="checkbox" value={department.id} defaultChecked={editing?.departmentIds.includes(department.id)} /> {department.name}
         </label>)}

@@ -112,7 +112,7 @@ const permissions: Record<string,string> = {
   'notes.read':'Ler notas internas dos atendimentos acessíveis', 'notes.write':'Escrever notas internas nos atendimentos acessíveis',
   'contacts.read_sensitive':'Ver e-mail e telefone nos atendimentos acessíveis',
 };
-const roles = { SUPERVISOR:'Supervisor', AGENT:'Operador', AUDITOR:'Auditor' };
+const roles = { SUPERVISOR:'Supervisor', AGENT:'Atendente', AUDITOR:'Auditor' };
 type EditableRole = keyof typeof roles;
 
 export function PermissionsSettings() {
