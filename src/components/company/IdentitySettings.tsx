@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, type CompanyDomain, type PlanAccess } from '../../api/client';
 import { useBrand } from '../layout/TenantBrand';
 import { featureLabels } from '../platform/MasterView';
+import { getView, navViews } from '../layout/Sidebar';
+import { modulePermission, roleSupportsModule } from '../../moduleAccess';
 
 const field = 'vz-form-field block w-full rounded-lg border p-2';
 
@@ -110,14 +112,16 @@ const permissions: Record<string,string> = {
   'notes.read':'Ler notas internas dos atendimentos acessíveis', 'notes.write':'Escrever notas internas nos atendimentos acessíveis',
   'contacts.read_sensitive':'Ver e-mail e telefone nos atendimentos acessíveis',
 };
-const roles:Record<string,string> = { SUPERVISOR:'Gerente', AGENT:'Atendente', AUDITOR:'Auditor' };
+const roles = { SUPERVISOR:'Supervisor', AGENT:'Operador', AUDITOR:'Auditor' };
+type EditableRole = keyof typeof roles;
 
 export function PermissionsSettings() {
   const [profiles,setProfiles] = useState<Awaited<ReturnType<typeof api.getCompanyPermissions>>>([]);
-  const [selected,setSelected] = useState('AGENT');
+  const [selected,setSelected] = useState<EditableRole>('AGENT');
   const [busy,setBusy] = useState(false);
   const [result,setResult] = useState<{message:string;error:boolean}>();
   const profile = profiles.find(item => item.role === selected);
+  const modules = navViews.filter(module => roleSupportsModule(selected, module));
 
   useEffect(() => {
     api.getCompanyPermissions().then(setProfiles).catch((error:Error) => setResult({message:error.message,error:true}));
@@ -128,7 +132,8 @@ export function PermissionsSettings() {
     const form = new FormData(event.currentTarget);
     setBusy(true); setResult(undefined);
     try {
-      const saved = await api.saveCompanyPermissions(selected,Object.fromEntries(Object.keys(permissions).map(key => [key,form.has(key)])));
+      const keys = [...Object.keys(permissions), ...modules.map(modulePermission)];
+      const saved = await api.saveCompanyPermissions(selected,Object.fromEntries(keys.map(key => [key, form.has(key)])));
       setProfiles(previous => previous.map(item => item.role === saved.role ? saved : item));
       setResult({message:'Permissões salvas.',error:false});
     } catch (error) {
@@ -138,12 +143,21 @@ export function PermissionsSettings() {
 
   return <section className="vz-module-card space-y-3">
     <h2 className="vz-module-title">Permissões por perfil</h2>
-    <label>Perfil<select className={field} value={selected} disabled={busy} onChange={event => setSelected(event.target.value)}>
+    <p>Escolha quais módulos os colaboradores de cada perfil podem abrir. O plano e as permissões de cada ação continuam valendo.</p>
+    <label>Perfil<select className={field} value={selected} disabled={busy} onChange={event => setSelected(event.target.value as EditableRole)}>
       {Object.entries(roles).map(([key,label]) => <option value={key} key={key}>{label}</option>)}
     </select></label>
-    {profile && <form className="grid gap-2 sm:grid-cols-2" key={selected} onSubmit={save}>
-      {Object.entries(permissions).map(([key,label]) =>
-        <label key={key}><input type="checkbox" name={key} defaultChecked={Boolean(profile.permissions[key])} /> {label}</label>)}
+    {profile && <form className="grid gap-4" key={selected} onSubmit={save}>
+      <fieldset disabled={busy} className="grid gap-2 sm:grid-cols-2">
+        <legend className="mb-2 font-semibold">Módulos visíveis</legend>
+        {modules.map(module => <label key={module}><input type="checkbox" name={modulePermission(module)}
+          defaultChecked={profile.permissions[modulePermission(module)] !== false} /> {getView(module).title}</label>)}
+      </fieldset>
+      <fieldset disabled={busy} className="grid gap-2 sm:grid-cols-2">
+        <legend className="mb-2 font-semibold">Permissões de ação e dados</legend>
+        {Object.entries(permissions).map(([key,label]) =>
+          <label key={key}><input type="checkbox" name={key} defaultChecked={Boolean(profile.permissions[key])} /> {label}</label>)}
+      </fieldset>
       <button className="vz-primary-button" disabled={busy}>Salvar permissões</button>
     </form>}
     {result && <p role={result.error ? 'alert' : 'status'}>{result.message}</p>}

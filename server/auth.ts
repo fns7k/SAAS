@@ -47,7 +47,17 @@ export function cookieToken(req: Request, name: string) {
 }
 const sessionToken = (req: Request) => cookieToken(req,'vitazza_session');
 
-export async function currentUser(req: Request) {
+const requestUsers = new WeakMap<Request, Promise<User | undefined>>();
+
+export function currentUser(req: Request) {
+  const existing = requestUsers.get(req);
+  if (existing) return existing;
+  const user = loadCurrentUser(req);
+  requestUsers.set(req, user);
+  return user;
+}
+
+async function loadCurrentUser(req: Request) {
   const token = sessionToken(req);
   if (!token) return undefined;
   const hash = staffDigest(token);

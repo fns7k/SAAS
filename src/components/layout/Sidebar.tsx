@@ -1,12 +1,13 @@
 import {
   BookOpen, Bot, Building2, ChartNoAxesCombined, CreditCard, FileCheck2, History,
-  ChevronDown, MessagesSquare, Package, Plug, ShieldCheck, SlidersHorizontal, X, Users, Ticket, Send, Workflow, ChartNoAxesColumn,
+  ArrowUpRight, ChevronDown, MessagesSquare, Package, Plug, ShieldCheck, SlidersHorizontal, X, Users, Ticket, Send, Workflow, ChartNoAxesColumn,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { UserRole } from '../../types';
 import { Brand } from './Brand';
 import { useBrand } from './TenantBrand';
 import type { PlanAccess, PlanFeatures } from '../../api/client';
+import { canAccessModule } from '../../moduleAccess';
 
 const sections = [
   { name: 'Atendimento', items: [
@@ -19,6 +20,7 @@ const sections = [
   ] },
   { name: 'Conhecimento e IA', items: [
     { id: 'webhooks', title: 'Webhooks', description: 'Gerencie endpoints e testes de entrega.', icon: Plug },
+    { id: 'webhook-events', title: 'Histórico de webhooks', description: 'Consulte as tentativas de entrega dos eventos.', icon: History },
     { id: 'api-keys', title: 'API e documentação', description: 'Crie credenciais e consulte os endpoints.', icon: SlidersHorizontal },
     { id: 'agents', title: 'Galeria de agentes', description: 'Ative perfis e habilidades disponíveis.', icon: Bot },
     { id: 'replies', title: 'Respostas rápidas', description: 'Gerencie respostas rápidas e templates.', icon: Send },
@@ -46,6 +48,7 @@ const sections = [
 export type NavView = typeof sections[number]['items'][number]['id'];
 const views = sections.flatMap(section => section.items.map(item => ({ ...item, section: section.name })));
 export const getView = (id: NavView) => views.find(view => view.id === id)!;
+export const navViews = views.map(view => view.id);
 const planModules: Partial<Record<NavView,keyof PlanFeatures>> = {
   dashboard:'advancedReports', audit:'advancedReports', analytics:'advancedReports', monitor:'advancedReports',
   funnels:'advancedReports', widget:'siteChat', campaigns:'whatsappMeta', 'ai-config':'openaiAI',
@@ -86,19 +89,16 @@ export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, on
         {onClose && <button type="button" className="vz-icon-button" aria-label="Fechar menu" onClick={onClose}><X size={19} /></button>}
       </div>
       <nav className="vz-nav" aria-label="Módulos da plataforma">
-        {sections.map(section => (
+        {sections.map(section => {
+          const items = section.items.filter(({ id }) => viewAvailable(id, plan) &&
+            canAccessModule({ role: currentRole, permissions }, id));
+          if (!items.length) return null;
+          return (
           <div key={section.name} className="vz-nav-group">
             <button type="button" className="vz-nav-section-toggle" onClick={() => toggleSection(section.name)} aria-expanded={openSections.has(section.name)}>
               <span>{section.name}</span><ChevronDown size={14} aria-hidden="true" />
             </button>
-            {openSections.has(section.name) && section.items.filter(({ id }) => {
-              if (!viewAvailable(id,plan)) return false;
-              if (id === 'ai-config') return currentRole === 'ADMIN' || currentRole === 'SUPERVISOR';
-              if (id === 'finance') return Boolean(permissions?.['billing.read']);
-              if (id === 'webhooks' || id === 'api-keys') return Boolean(permissions?.['integrations.read']);
-              if (currentRole === 'AGENT' && ['dashboard','funnels','monitor','analytics'].includes(id)) return false;
-              return currentRole !== 'AGENT' || (id !== 'privacy' && id !== 'audit');
-            }).map(({ id, title, icon: Icon }) => (
+            {openSections.has(section.name) && items.map(({ id, title, icon: Icon }) => (
               <button type="button" key={id} onClick={() => onNavigate(id)} aria-current={currentView === id ? 'page' : undefined}>
                 <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
                 <span>{title}</span>
@@ -106,13 +106,15 @@ export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, on
               </button>
             ))}
           </div>
-        ))}
+          );
+        })}
       </nav>
       {platformAdmin && <a href="/master" className="block rounded-lg border border-white/20 px-3 py-2 text-sm text-white">Painel Dev</a>}
-      <div className="vz-sidebar-foot">
-        <span className="vz-location-icon"><img src="/circle-studios.svg" alt="" /></span>
-        <div><strong>Circle Studios</strong></div>
-      </div>
+      <a className="vz-sidebar-product" href="/site">
+        <img src="/circle-studios.svg" alt="" width={28} height={28} />
+        <span><strong>Circle Desk</strong><small>Conhecer o produto</small></span>
+        <ArrowUpRight size={16} aria-hidden="true" />
+      </a>
     </aside>
   );
 }

@@ -53,15 +53,17 @@ button:disabled { cursor: not-allowed; }
 }
 .vz-nav-group button[aria-current="page"] > svg { color: #a7e9c4; }
 .vz-nav-count { margin-left: auto; padding: 2px 6px; border-radius: 6px; background: #ceebd8; color: #164d35; font-size: 10px; font-weight: 750; }
-.vz-sidebar-foot {
-  margin-top: auto; display: flex; align-items: center; gap: 11px; margin: 0 1px; padding: 12px 10px;
-  border: 1px solid #ffffff1c; border-radius: 13px; background: #ffffff08; font-size: 12px;
+.vz-sidebar-product {
+  display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 9px;
+  min-height: 50px; padding: 8px 10px; border-radius: 9px; color: #f5faf7;
+  text-decoration: none; transition: background-color .16s ease;
 }
-.vz-sidebar-foot strong, .vz-sidebar-foot div > span { display: block; }
-.vz-sidebar-foot strong { color: #f5faf7; font-size: 12px; font-weight: 750; letter-spacing: -.01em; }
-.vz-sidebar-foot div > span { color: #a2b7ad; margin-top: 1px; }
-.vz-location-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: #2451c5; box-shadow: 0 4px 12px #0003; }
-.vz-location-icon img { width: 29px; height: 29px; border-radius: 8px; object-fit: contain; }
+.vz-sidebar-product:hover { background-color: #ffffff12; }
+.vz-sidebar-product:focus-visible { outline: 2px solid #a7e9c4; outline-offset: 2px; }
+.vz-sidebar-product span { display: grid; gap: 2px; line-height: 1.3; }
+.vz-sidebar-product strong { font-size: 13px; font-weight: 720; }
+.vz-sidebar-product :is(small, svg) { color: #bdd1c6; }
+.vz-sidebar-product small { font-size: 11px; }
 .cd-landing { min-height: 100vh; color: #effaf3; background: radial-gradient(circle at 80% 15%, #245c48 0, transparent 35%), linear-gradient(145deg, #0d2c22, #07131e 75%); font-family: 'Plus Jakarta Sans', Inter, sans-serif; }
 .cd-landing-nav { max-width: 1160px; margin: auto; padding: 28px 28px 18px; display: flex; align-items: center; justify-content: space-between; }
 .cd-landing-nav strong { display: flex; align-items: center; gap: 10px; font-size: 20px; letter-spacing: -.03em; }

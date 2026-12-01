@@ -18,6 +18,8 @@ import * as company from './company.js';
 import * as platform from './platform.js';
 import { checkPlanLimit, getBranding, getPlan, isPlatformAdministrator, legacyEnv, platformHosts, requirePlanFeature, type PlanFeature } from './tenancy.js';
 import type { User } from './types.js';
+import { modulePermission, roleSupportsModule, workspaceModules } from '../src/moduleAccess.js';
+import { enforceModuleAccess } from './module-access.js';
 
 export const apiRouter = Router({caseSensitive:true});
 const staffRoles: User['role'][] = ['ADMIN','SUPERVISOR','AGENT'];
@@ -125,6 +127,7 @@ apiRouter.use((req, _res, next) => {
   if (!feature) return next();
   void requirePlanFeature(feature).then(() => next(), next);
 });
+apiRouter.use(enforceModuleAccess);
 
 apiRouter.get('/channel-status',route(async(req,res)=>{
   const actor = await requireStaff(req,staffRoles);
@@ -586,7 +589,7 @@ apiRouter.post('/company/domains/custom/verify',route(async (req,res) => {
   res.json(verified);
 }));
 const adjustablePermissions = ['company.write','billing.read','billing.write','integrations.read','notes.read','notes.write',
-  'contacts.read_sensitive'] as const;
+  'contacts.read_sensitive', ...workspaceModules.map(modulePermission)] as const;
 apiRouter.get('/company/permissions',route(async (req,res) => {
   await requireStaff(req,administrator);
   res.json(await rows("SELECT role,permissions FROM company_roles WHERE role IN ('SUPERVISOR','AGENT','AUDITOR') ORDER BY role"));
@@ -595,6 +598,10 @@ apiRouter.put('/company/permissions/:role',route(async (req,res) => {
   const actor = await requireStaff(req,administrator);
   const role = z.enum(['SUPERVISOR','AGENT','AUDITOR']).parse(req.params.role);
   const values = json(z.partialRecord(z.enum(adjustablePermissions),z.boolean()),req);
+  for (const module of workspaceModules) {
+    if (values[modulePermission(module)] === true && !roleSupportsModule(role, module))
+      throw new HttpError(400, 'Este módulo não está disponível para o perfil escolhido.');
+  }
   res.json(await transaction(async () => {
     const saved = await one(`UPDATE company_roles SET permissions=permissions||$2::jsonb,updated_at=now()
       WHERE role=$1 RETURNING role,permissions`,[role,values]);

@@ -177,6 +177,19 @@ async function run() {
     const agentLogin = await call('/auth/login',200,{ body: { email: agent.email, password: 'teste-agente-2026' } });
     const agentCookie = agentLogin.response.headers.get('set-cookie')?.split(';')[0];
     assert.ok(agentCookie);
+    const agentAccess = { ...staff, cookieOverride: agentCookie };
+    await call('/workspace/contacts',200,agentAccess);
+    await call('/company/permissions/AGENT',403,{...agentAccess,method:'PUT',body:{'module.contacts':false}});
+    await call('/company/permissions/AGENT',400,{...staff,method:'PUT',body:{'module.finance':true,'module.dashboard':true}});
+    await call('/company/permissions/AGENT',200,{...staff,method:'PUT',body:{'module.contacts':false}});
+    assert.equal((await call<{permissions:Record<string,boolean>}>('/auth/me',200,agentAccess)).data.permissions['module.contacts'],false);
+    await call('/workspace/contacts',403,agentAccess);
+    await call('/workspace/%63ontacts',403,agentAccess);
+    await call('/workspace/tickets',200,agentAccess);
+    await call('/workspace/contacts',200,staff);
+    await call('/company/permissions/AGENT',200,{...staff,method:'PUT',body:{'module.contacts':true}});
+    await call('/workspace/contacts',200,agentAccess);
+    console.log('✓ Acesso por perfil aplicado à sessão ativa e às rotas de dados');
     await call('/workspace/contacts',201,{...staff,body:{name:'Contato sem e-mail'}});
     const workspaceContact = (await call<{id:string;name:string}>('/workspace/contacts',201,{...staff,body:{name:'Contato workspace',email:'workspace@example.test',phone:'5511999991111'}})).data;
     const contactRows = [
@@ -616,6 +629,9 @@ async function run() {
     const otherAgentCookie = otherAgentLogin.response.headers.get('set-cookie')?.split(';')[0];
     assert.ok(otherAgentCookie);
     const otherAgent = { ...otherStaff,cookieOverride:otherAgentCookie };
+    await call('/company/permissions/AGENT',200,{...otherStaff,method:'PUT',body:{'module.catalog':false}});
+    await call('/products',403,otherAgent);
+    await call('/products',200,agentAccess);
     assert.equal((await call<Conversation[]>('/conversations',200,otherAgent)).data.length,1);
     await call('/conversations/internal',403,{ ...otherStaff,body:{departmentId:externalDepartment.id,subject:'Chamado',content:'Teste'} });
     await call('/conversations/'+otherCase.conversation.id,404,staff);

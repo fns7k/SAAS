@@ -1,7 +1,7 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { CalendarDays, LoaderCircle } from 'lucide-react';
 import { Navbar, type AIStatus } from './components/layout/Navbar';
-import { Sidebar, getView, viewAvailable, type NavView } from './components/layout/Sidebar';
+import { Sidebar, getView, navViews, viewAvailable, type NavView } from './components/layout/Sidebar';
 import { LoginView } from './components/layout/LoginView';
 import { Modal } from './components/layout/Modal';
 import { InboxView } from './components/inbox/InboxView';
@@ -22,6 +22,7 @@ import hero from './assets/vitazza-folhas-1496t-vd.webp';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
 import { useBrand } from './components/layout/TenantBrand';
 import { MasterView } from './components/platform/MasterView';
+import { canAccessModule } from './moduleAccess';
 
 const checkingAI: AIStatus = { label: 'OpenAI', detail: 'Consultando status da IA', state: 'unknown' };
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' });
@@ -29,7 +30,7 @@ const dateFormat = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'lo
 export default function App() {
   const { brand } = useBrand();
   const master = ['/master','/dev'].includes(location.pathname.replace(/\/$/,''));
-  const [view, setView] = useState<NavView>('inbox');
+  const [requestedView, setView] = useState<NavView>('inbox');
   const [user, setUser] = useState<User | null>();
   const [users, setUsers] = useState<User[]>([]);
   const [waiting, setWaiting] = useState<number>();
@@ -39,6 +40,9 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [plan,setPlan] = useState<PlanAccess|null>();
+  const userId = user?.id;
+  const inboxAccess = Boolean(user && canAccessModule(user, 'inbox'));
+  const staffDirectoryAccess = Boolean(user && (inboxAccess || canAccessModule(user, 'handover')));
 
   useEffect(() => {
     api.me().then(setUser).catch(err => {
@@ -49,20 +53,23 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user || master) return;
+    if (!userId || master) return;
     let current = true;
     let inFlight = false;
-    api.getUsers().then(data => { if (current) setUsers(data); }).catch(() => {});
+    if (staffDirectoryAccess) api.getUsers().then(data => { if (current) setUsers(data); }).catch(() => {});
     const refresh = async () => {
       if (inFlight) return;
       inFlight = true;
       try {
-        const [queue, health, contract] = await Promise.allSettled([
-          api.getConversations({ status: 'WAITING_FOR_HUMAN' }), api.getHealth(), api.getPlan(),
+        const [queue, health, contract, profile] = await Promise.allSettled([
+          inboxAccess ? api.getConversations({ status: 'WAITING_FOR_HUMAN' }) : Promise.resolve(undefined),
+          api.getHealth(), api.getPlan(), api.me(),
         ]);
         if (!current) return;
+        if (profile.status === 'fulfilled') setUser(profile.value);
+        else if (profile.reason instanceof ApiError && profile.reason.status === 401) setUser(null);
         if (contract.status === 'fulfilled') setPlan(contract.value);
-        if (queue.status === 'fulfilled') setWaiting(queue.value.length);
+        if (queue.status === 'fulfilled') setWaiting(queue.value?.length);
         else {
           setWaiting(undefined);
           if (queue.reason instanceof ApiError && queue.reason.status === 401) setUser(null);
@@ -77,7 +84,7 @@ export default function App() {
     void refresh();
     const timer = setInterval(refresh, pollMs);
     return () => { current = false; clearInterval(timer); };
-  }, [user, pollMs, master]);
+  }, [userId, inboxAccess, staffDirectoryAccess, pollMs, master]);
 
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 1024px)');
@@ -102,6 +109,10 @@ export default function App() {
   if (master) return user.platformAdmin ? <MasterView onLogout={async () => { await api.logout(); setUser(null); }} />
     : <main className="vz-module-card m-6"><p role="alert">O Painel Dev é restrito à administração da plataforma.</p><a href="/" className="underline">Voltar ao atendimento</a></main>;
 
+  const availableViews = navViews.filter(module => canAccessModule(user, module) && viewAvailable(module, plan));
+  const view = availableViews.includes(requestedView) ? requestedView : availableViews[0] ?? 'inbox';
+  const hasViews = availableViews.length > 0;
+
   const pages = {
     inbox: <InboxView currentUser={user} users={users} pollMs={pollMs} />,
     widget: <WidgetSimulator />,
@@ -113,7 +124,7 @@ export default function App() {
     privacy: <PrivacyView currentUser={user} />,
     audit: <AuditView />,
     handover: <HandoverView currentUser={user} users={users} deliveriesAvailable={Boolean(plan?.orderManagement)}
-      internalAvailable={Boolean(plan?.internalDepartments)}
+      internalAvailable={Boolean(plan?.internalDepartments)} inboxAccess={inboxAccess}
       onUserCreated={profile => setUsers(previous => [...previous.filter(item => item.id !== profile.id), ...(profile.isActive ? [profile] : [])])} />,
     company: <CompanyView canEdit={Boolean(user.permissions?.['company.write'])} administrator={user.role === 'ADMIN'} plan={plan} />,
     finance: <FinanceView canEdit={Boolean(user.permissions?.['billing.write'])} />,
@@ -133,6 +144,7 @@ export default function App() {
   };
 
   function navigate(next: NavView) {
+    if (!availableViews.includes(next)) return;
     setView(next);
     setMenuOpen(false);
     window.scrollTo({ top: 0 });
@@ -141,7 +153,7 @@ export default function App() {
   const navProps = { currentView: view, currentRole: user.role, waitingCount: waiting, onNavigate: navigate, plan,
     platformAdmin:user.platformAdmin,permissions:user.permissions };
   const page = getView(view);
-  const inbox = view === 'inbox';
+  const inbox = hasViews && view === 'inbox';
 
   return <div className="vz-shell">
     <a className="vz-skip" href="#main-content">Ir para o conteúdo</a>
@@ -151,7 +163,7 @@ export default function App() {
     </Modal>}
     <div className="vz-workspace">
       <Navbar currentUser={user} currentView={view} aiStatus={aiStatus} waiting={waiting}
-        onOpenMenu={() => setMenuOpen(true)} onQueue={() => navigate('inbox')}
+        onOpenMenu={() => setMenuOpen(true)} onQueue={() => navigate('inbox')} availableViews={availableViews}
         onNavigate={navigate} onLogout={async () => {
       try { await api.logout(); setUser(null); setView('inbox'); setUsers([]); setWaiting(undefined); setAIStatus(checkingAI); setError(''); }
       catch (err) { setError(err instanceof Error ? err.message : String(err)); }
@@ -162,11 +174,14 @@ export default function App() {
           {inbox && brand.slug === 'vitazza' && <img src={hero} alt="" width={1200} height={800} />}
           <div className="vz-heading-copy">
             {inbox && <p className="vz-heading-date"><CalendarDays size={14} aria-hidden="true" /> {dateFormat.format(new Date())}</p>}
-            <h1>{page.title}</h1>
-            <p>{page.description}</p>
+            <h1>{hasViews ? page.title : 'Acesso ao painel'}</h1>
+            {hasViews && <p>{page.description}</p>}
           </div>
         </header>
-        <div className="vz-page-content" data-view={view}>{viewAvailable(view,plan) ? pages[view] : <p className="vz-module-card">Recurso indisponível no plano contratado.</p>}</div>
+        <div className="vz-page-content" data-view={hasViews ? view : undefined}>
+          {hasViews ? pages[view] : <p className="vz-module-card">{plan === undefined ? 'Verificando os módulos disponíveis…' :
+            'Seu perfil não tem acesso aos módulos disponíveis. Fale com a administração da empresa.'}</p>}
+        </div>
       </main>
     </div>
   </div>;

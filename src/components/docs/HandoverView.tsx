@@ -10,8 +10,8 @@ const statuses: Record<Delivery['status'], string> = {
 const field = 'vz-form-field w-full rounded-lg border px-3 py-2';
 const submit = 'vz-primary-button';
 
-export function HandoverView({ currentUser, users, onUserCreated, deliveriesAvailable, internalAvailable }: {
-  currentUser: User; users: User[]; onUserCreated: (user: User) => void; deliveriesAvailable:boolean; internalAvailable:boolean;
+export function HandoverView({ currentUser, users, onUserCreated, deliveriesAvailable, internalAvailable, inboxAccess }: {
+  currentUser: User; users: User[]; onUserCreated: (user: User) => void; deliveriesAvailable:boolean; internalAvailable:boolean; inboxAccess:boolean;
 }) {
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -23,11 +23,11 @@ export function HandoverView({ currentUser, users, onUserCreated, deliveriesAvai
   const [loading, setLoading] = useState(true);
   const refresh = () => Promise.all([
     deliveriesAvailable ? api.getDeliveries().then(setDeliveries) : Promise.resolve(),
-    currentUser.role !== 'AUDITOR' ? api.getConversations().then(setConversations) : Promise.resolve(),
+    inboxAccess ? api.getConversations().then(setConversations) : Promise.resolve(),
     api.getDepartments().then(setDepartments),
   ]);
 
-  useEffect(() => { refresh().catch(err => setError(err.message)).finally(() => setLoading(false)); }, [deliveriesAvailable,currentUser.role]);
+  useEffect(() => { refresh().catch(err => setError(err.message)).finally(() => setLoading(false)); }, [deliveriesAvailable,inboxAccess]);
 
   async function run(event: FormEvent<HTMLFormElement>, action: (body: FormData) => Promise<void>) {
     event.preventDefault();
@@ -43,7 +43,7 @@ export function HandoverView({ currentUser, users, onUserCreated, deliveriesAvai
   return <section className="vz-module-stack" aria-label="Gestão de transferências e entregas">
     {error && <p role="alert" className="vz-feedback">{error}</p>}
     {notice && <p role="status" className="vz-section-note">{notice}</p>}
-    {canEdit && internalAvailable && departments.some(item => item.customerVisible === false) &&
+    {canEdit && inboxAccess && internalAvailable && departments.some(item => item.customerVisible === false) &&
       <form className="vz-module-card grid gap-3 md:grid-cols-3" onSubmit={event => void run(event, async data => {
         await api.openInternalCase({departmentId:String(data.get('departmentId')),subject:String(data.get('subject')),content:String(data.get('content'))});
       })}>
@@ -56,7 +56,7 @@ export function HandoverView({ currentUser, users, onUserCreated, deliveriesAvai
         <label className="text-sm md:col-span-3">Mensagem<textarea name="content" className={field} required maxLength={8000} rows={2} /></label>
         <button className={submit} disabled={busy}>Abrir chamado</button>
       </form>}
-    {canEdit && <form className="vz-module-card grid gap-3 md:grid-cols-4" onSubmit={event => void run(event, async data => {
+    {canEdit && inboxAccess && <form className="vz-module-card grid gap-3 md:grid-cols-4" onSubmit={event => void run(event, async data => {
       await api.transfer(String(data.get('case')), String(data.get('queue')), String(data.get('agent') || '') || null);
     })}>
       <h2 className="vz-module-title md:col-span-4"><ArrowRightLeft size={19} aria-hidden="true" /> Transferir atendimento</h2>
@@ -80,9 +80,9 @@ export function HandoverView({ currentUser, users, onUserCreated, deliveriesAvai
         setEditing(undefined);
       })}>
         <label className="text-sm">Pedido<input className={field} name="order" defaultValue={editing?.orderReference} maxLength={255} required /></label>
-        <label className="text-sm">Conversa<select className={field} name="case" defaultValue={editing?.conversationId || ''}>
+        {inboxAccess && <label className="text-sm">Conversa<select className={field} name="case" defaultValue={editing?.conversationId || ''}>
           <option value="">Sem vínculo</option>{conversations.map(item => <option key={item.id} value={item.id}>{item.contactName} · #{item.id}</option>)}
-        </select></label>
+        </select></label>}
         <label className="text-sm">Rastreio<input className={field} name="tracking" defaultValue={editing?.trackingCode} maxLength={255} /></label>
         <label className="text-sm">Status<select className={field} name="status" defaultValue={editing?.status || 'PENDING'}>
           {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}

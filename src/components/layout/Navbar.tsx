@@ -16,7 +16,7 @@ const profileLinks = [
   { view: 'dashboard', title: 'Lançamentos e atualizações', icon: Sparkles },
 ] as const;
 
-export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu, onQueue, onLogout, onNavigate }: {
+export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu, onQueue, onLogout, onNavigate, availableViews }: {
   currentUser: User;
   currentView: NavView;
   aiStatus: AIStatus;
@@ -25,16 +25,21 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
   onQueue: () => void;
   onLogout: () => void;
   onNavigate: (view: NavView) => void;
+  availableViews: readonly NavView[];
 }) {
   const header = useRef<HTMLElement>(null);
   const [account,setAccount]=useState<{name:string;id:string;canSwitch:boolean}>();
   const [channels,setChannels]=useState<{channel:string;enabled:boolean;configured:boolean;connected:boolean;active:number;total:number}[]>([]);
   const [channelsUnavailable,setChannelsUnavailable]=useState(false);
   const [copied,setCopied]=useState(false);
+  const queueAvailable = availableViews.includes('inbox');
   useEffect(()=>{
     void fetch('/api/v1/account').then(r=>r.ok?r.json():undefined).then(data=>{
       if(data&&typeof data.name==='string'&&typeof data.id==='string')setAccount(data);
     }).catch(()=>{});
+  }, []);
+  useEffect(()=>{
+    if (!queueAvailable) return;
     void fetch('/api/v1/channel-status').then(async r=>{
       if(!r.ok)throw new Error('Não foi possível consultar os canais.');
       const data:unknown=await r.json();
@@ -45,7 +50,7 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
       setChannels([]);
       setChannelsUnavailable(true);
     });
-  },[]);
+  },[queueAvailable]);
   useEffect(() => {
     function closeMenus(event: PointerEvent | KeyboardEvent) {
       if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
@@ -76,11 +81,11 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
       <button className="vz-icon-button" type="button" onClick={onOpenMenu} aria-label="Abrir menu"><Menu size={21} /></button>
       <Brand />
     </div>
-    <div className="vz-breadcrumb" aria-label="Localização na plataforma">
+    {!!availableViews.length && <div className="vz-breadcrumb" aria-label="Localização na plataforma">
       <span>{view.section}</span><ChevronRight size={14} aria-hidden="true" /><strong>{view.title}</strong>
-    </div>
+    </div>}
     <div className="vz-nav-actions">
-      <details className="vz-popover">
+      {queueAvailable && <details className="vz-popover">
         <summary className="vz-channels-trigger">Canais <ChevronDown size={14} aria-hidden="true" /></summary>
         <div className="vz-popover-panel">
           <strong className="vz-popover-title">Status dos canais</strong>
@@ -92,15 +97,15 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
                 channel.configured ? 'Desconectado' : 'Não configurado'}</small>
             </li>)}</ul>}
           <div className="vz-popover-actions">
-            <button type="button" onClick={event => openPage(event.currentTarget, 'calls')}><Phone size={16} aria-hidden="true" /> Webphone</button>
-            <button type="button" onClick={event => openPage(event.currentTarget, 'integrations')}><Settings2 size={16} aria-hidden="true" /> Configurar canais</button>
+            {availableViews.includes('calls') && <button type="button" onClick={event => openPage(event.currentTarget, 'calls')}><Phone size={16} aria-hidden="true" /> Webphone</button>}
+            {availableViews.includes('integrations') && <button type="button" onClick={event => openPage(event.currentTarget, 'integrations')}><Settings2 size={16} aria-hidden="true" /> Configurar canais</button>}
           </div>
         </div>
-      </details>
+      </details>}
       <span className="vz-ai-status" data-state={aiStatus.state} role="status" aria-label={aiStatus.detail} title={aiStatus.detail}>
         <span aria-hidden="true" /> <span className="vz-ai-label">{aiStatus.label}</span>
       </span>
-      <details className="vz-popover">
+      {queueAvailable && <details className="vz-popover">
         <summary className="vz-icon-button vz-bell" aria-label={waiting ? `Notificações. ${waiting} em espera` : 'Notificações'}>
           <Bell size={19} aria-hidden="true" />{!!waiting && <i aria-hidden="true" />}
         </summary>
@@ -113,7 +118,7 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
             onQueue();
           }}>Abrir Central Humana <ArrowUpRight size={15} aria-hidden="true" /></button>
         </div>
-      </details>
+      </details>}
       <details className="vz-popover vz-profile">
         <summary aria-label={`Perfil de ${currentUser.name}`}>
           <span className="vz-avatar" aria-hidden="true">{initials || 'V'}</span>
@@ -138,7 +143,8 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
             <p>{currentUser.department} · {roles[currentUser.role]}</p>
           </div>
           <div className="vz-popover-actions">
-            {profileLinks.map(({ view: target, title, icon: Icon }) => <button key={target + title} type="button"
+            {profileLinks.filter(link => availableViews.includes(link.view) &&
+              (link.view !== 'handover' || currentUser.role === 'ADMIN')).map(({ view: target, title, icon: Icon }) => <button key={target} type="button"
               onClick={event => openPage(event.currentTarget, target)}><Icon size={16} aria-hidden="true" />{title}</button>)}
             <button className="vz-logout-action" type="button" onClick={onLogout}><LogOut size={16} aria-hidden="true" /> Sair da conta</button>
           </div>
