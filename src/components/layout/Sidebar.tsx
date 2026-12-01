@@ -48,7 +48,7 @@ const views = sections.flatMap(section => section.items.map(item => ({ ...item, 
 export const getView = (id: NavView) => views.find(view => view.id === id)!;
 const planModules: Partial<Record<NavView,keyof PlanFeatures>> = {
   dashboard:'advancedReports', audit:'advancedReports', analytics:'advancedReports', monitor:'advancedReports',
-  funnels:'advancedReports', widget:'siteChat', campaigns:'whatsappMeta', 'ai-config':'geminiAI',
+  funnels:'advancedReports', widget:'siteChat', campaigns:'whatsappMeta', 'ai-config':'openaiAI',
 };
 export function viewAvailable(view: NavView, plan: PlanAccess|null|undefined) {
   const feature = planModules[view];

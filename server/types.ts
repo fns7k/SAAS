@@ -185,7 +185,7 @@ export interface PrivacyRequest {
 export interface AIConfiguration {
   id: string;
   model: string;
-  temperature: number;
+  modelMode: 'PLAN' | 'CUSTOM';
   systemInstruction: string;
   toneOfVoice: string;
   confidenceThreshold: number;
@@ -258,7 +258,7 @@ export interface CompanySettings {
 
 export interface Department {
   id: string; name: string; parentId?: string; color: string; schedule: Record<string, unknown>;
-  settings: Record<string, unknown>; customerVisible?: boolean; routingRules?: string[];
+  settings: Record<string, unknown>; customerVisible?: boolean; routingRules?: string[]; memberCount?: number;
 }
 export interface Disposition { id: string; name: string; active: boolean; }
 export interface Holiday { id: string; name: string; date: string; recurring: boolean; active: boolean; }

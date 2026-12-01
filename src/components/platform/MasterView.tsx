@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, type AICreditPackageRequest, type CommercialLead, type PlanFeatures, type PlanRecord, type TenantRecord } from '../../api/client';
 
 export const featureLabels: Record<keyof PlanFeatures,string> = {
-  siteChat:'Chat no site', geminiAI:'IA Gemini', whatsappMeta:'WhatsApp Meta', orderManagement:'Pedidos e entregas',
+  siteChat:'Chat no site', openaiAI:'IA OpenAI', whatsappMeta:'WhatsApp Meta', orderManagement:'Pedidos e entregas',
   advancedReports:'Relatórios e auditoria', customDomain:'Domínio próprio', internalDepartments:'Setores internos',
 };
 const field = 'vz-form-field block w-full rounded-lg border p-2';
@@ -125,8 +125,8 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
         <form key={JSON.stringify(tenant ?? '')} className="grid gap-3 sm:grid-cols-2" onSubmit={saveTenant}>
           <label>Nome<input className={field} name="name" defaultValue={tenant?.name} required maxLength={120} /></label>
           <label>Identificador<input className={field} name="slug" defaultValue={tenant?.slug} required maxLength={63} pattern="[a-z0-9][a-z0-9\-]*" /></label>
-          <label>Subdomínio<input className={field} name="subdomain" defaultValue={tenant?.subdomain ?? ''} placeholder="empresa.exemplo.com.br" /></label>
-          <label>Domínio próprio<input className={field} name="customDomain" defaultValue={tenant?.customDomain ?? ''} /></label>
+          <label>Subdomínio<input className={field} name="subdomain" defaultValue={tenant?.subdomain ?? ''} placeholder="empresa.circledesk.com.br" maxLength={253} /></label>
+          <label>Domínio próprio<input className={field} name="customDomain" defaultValue={tenant?.customDomain ?? ''} placeholder="atendimento.empresa.com.br" maxLength={253} /></label>
           <label>Plano<select className={field} name="planId" required defaultValue={tenant?.planId ?? ''}>
             <option value="">Selecione</option>
             {plans.map(item => <option key={item.id} value={item.id}>{item.name}{item.active ? '' : ' (inativo)'}</option>)}

@@ -1,6 +1,6 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { CalendarDays, FlaskConical, LoaderCircle, X } from 'lucide-react';
-import { Navbar, type GeminiStatus } from './components/layout/Navbar';
+import { Navbar, type AIStatus } from './components/layout/Navbar';
 import { Sidebar, getView, viewAvailable, type NavView } from './components/layout/Sidebar';
 import { LoginView } from './components/layout/LoginView';
 import { Modal } from './components/layout/Modal';
@@ -23,7 +23,7 @@ import { WorkspaceView } from './components/workspace/WorkspaceView';
 import { useBrand } from './components/layout/TenantBrand';
 import { MasterView } from './components/platform/MasterView';
 
-const checkingAI: GeminiStatus = { label: 'Gemini', detail: 'Consultando status da IA', state: 'unknown' };
+const checkingAI: AIStatus = { label: 'OpenAI', detail: 'Consultando status da IA', state: 'unknown' };
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' });
 
 export default function App() {
@@ -70,9 +70,9 @@ export default function App() {
         }
         if (health.status === 'fulfilled') {
           const { aiStatus: status, aiModel } = health.value;
-          setAIStatus(status === 'CONFIGURED' ? { label: 'Gemini configurado', detail: `${aiModel} · credencial configurada`, state: 'configured' } :
-            { label: status === 'DISABLED' ? 'IA desativada' : 'IA sem credencial', detail: status === 'DISABLED' ? 'Gemini desativado' : 'Gemini sem credencial', state: 'disabled' });
-        } else setAIStatus({ label: 'Status da IA indisponível', detail: 'Status do Gemini indisponível', state: 'unknown' });
+          setAIStatus(status === 'CONFIGURED' ? { label: 'OpenAI configurada', detail: `${aiModel} · credencial configurada`, state: 'configured' } :
+            { label: status === 'DISABLED' ? 'IA desativada' : 'IA sem credencial', detail: status === 'DISABLED' ? 'OpenAI desativada' : 'OpenAI sem credencial', state: 'disabled' });
+        } else setAIStatus({ label: 'Status da IA indisponível', detail: 'Status da OpenAI indisponível', state: 'unknown' });
       } finally { inFlight = false; }
     };
     void refresh();
@@ -100,8 +100,12 @@ export default function App() {
           location.assign('/tenant-login');
           return;
         }
+        if (response.ok && data.platformLoginUrl) {
+          location.assign(data.platformLoginUrl);
+          return;
+        }
         if (!response.ok || !data.host) throw new Error(data.error || 'Não foi possível localizar essa empresa.');
-        const target = data.host.includes('.') ? data.host : data.host + (location.port ? ':' + location.port : '');
+        const target = data.host + (data.host.endsWith('.localhost') && location.port ? ':' + location.port : '');
         location.assign(location.protocol + '//' + target + '/tenant-login');
         return;
       }
@@ -131,7 +135,7 @@ export default function App() {
       onUserCreated={profile => setUsers(previous => [...previous.filter(item => item.id !== profile.id), ...(profile.isActive ? [profile] : [])])} />,
     company: <CompanyView canEdit={Boolean(user.permissions?.['company.write'])} administrator={user.role === 'ADMIN'} plan={plan} />,
     finance: <FinanceView canEdit={Boolean(user.permissions?.['billing.write'])} />,
-    contacts: <WorkspaceView moduleId="contacts" />,
+    contacts: <WorkspaceView moduleId="contacts" canManage={user.role === 'ADMIN' || user.role === 'SUPERVISOR'} />,
     tickets: <WorkspaceView moduleId="tickets" />,
     calls: <WorkspaceView moduleId="calls" />,
     replies: <WorkspaceView moduleId="replies" />,

@@ -10,6 +10,12 @@ const primary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-
 const muted = 'text-sm text-[#5d7065]';
 const days = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const suggestedDepartments = [
+  'Administrativo', 'Atendimento ao Cliente', 'Comercial', 'Compras', 'Customer Success',
+  'Diretoria', 'Engenharia', 'Expedição', 'Financeiro', 'Jurídico', 'Logística', 'Marketing',
+  'Operações', 'Pós-venda', 'Produção', 'Qualidade', 'Recursos Humanos', 'SAC',
+  'Estoque', 'Suporte Técnico', 'Tecnologia da Informação', 'Vendas',
+];
 
 type CompanyData = { company: CompanySettings; departments: Department[]; holidays: Holiday[]; dispositions: Disposition[]; units: Unit[] };
 
@@ -257,7 +263,8 @@ export function CompanyView({ canEdit = true, administrator = false, plan }: { c
         </section>
         <section className={card + ' p-5'}>
           <CardHeading icon={Layers3} title="Setores e unidades" />
-          <DepartmentManager departments={departments} canEdit={canEdit} internal={Boolean(plan?.internalDepartments)} onChange={() => setAttempt(value => value + 1)} />
+          <DepartmentManager departments={departments} canEdit={canEdit} internal={Boolean(plan?.internalDepartments)}
+            maxDepartments={plan?.maxDepartments} onChange={() => setAttempt(value => value + 1)} />
           <h3 className="mt-4 border-t border-[#edf1eb] pt-4 text-xs font-semibold text-[#5d7065]">Unidades</h3>
           <UnitManager units={units} departments={departments} canEdit={canEdit} onChange={() => setAttempt(value => value + 1)} />
         </section>
@@ -307,10 +314,15 @@ export function CompanyView({ canEdit = true, administrator = false, plan }: { c
   </section>;
 }
 
-function DepartmentManager({ departments, canEdit, internal, onChange }: { departments: Department[]; canEdit: boolean; internal:boolean; onChange: () => void }) {
+function DepartmentManager({ departments, canEdit, internal, maxDepartments, onChange }: {
+  departments: Department[]; canEdit: boolean; internal:boolean; maxDepartments?:number|null; onChange: () => void;
+}) {
   const [editing, setEditing] = useState<Department>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [selectedSuggested, setSelectedSuggested] = useState<string[]>([]);
+  const existingNames = new Set(departments.map(item => item.name.trim().toLocaleLowerCase('pt-BR')));
+  const availableSuggestions = suggestedDepartments.filter(name => !existingNames.has(name.toLocaleLowerCase('pt-BR')));
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formElement = event.currentTarget;
@@ -338,9 +350,45 @@ function DepartmentManager({ departments, canEdit, internal, onChange }: { depar
     catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   }
+  async function addSuggested() {
+    if (busy || !selectedSuggested.length) return;
+    if (maxDepartments !== undefined && maxDepartments !== null &&
+      departments.length + selectedSuggested.length > maxDepartments) {
+      setError(`O plano permite ${maxDepartments} setores. Selecione no máximo ${Math.max(0,maxDepartments-departments.length)} setor(es) adicional(is).`);
+      return;
+    }
+    setBusy(true); setError('');
+    let created = 0;
+    try {
+      for (const name of selectedSuggested) {
+        await api.saveDepartment({ name, color: '#176548', schedule: {}, settings: {}, customerVisible: true, routingRules: [] });
+        created++;
+      }
+      setSelectedSuggested([]);
+      onChange();
+    } catch (failure) {
+      const detail = failure instanceof Error ? failure.message : String(failure);
+      setError(created ? `${created} setor(es) criado(s). Os demais não foram criados: ${detail}` : detail);
+      if (created) { setSelectedSuggested([]); onChange(); }
+    } finally { setBusy(false); }
+  }
   return <div className="mt-2 space-y-2">
-    {departments.length ? <ul className="flex flex-wrap gap-1.5">{departments.map(item => <li key={item.id} className="inline-flex max-w-full items-center gap-1.5 break-words rounded-full border border-[#e0e7e0] px-2.5 py-1 text-xs font-medium text-[#152720]"><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: item.color }} aria-hidden="true" />{item.name}{canEdit && <><button type="button" className="ml-1 text-[#176548] underline" onClick={() => setEditing(item)}>Editar</button><button type="button" disabled={busy} className="text-red-700 underline disabled:opacity-50" onClick={() => void remove(item)}>Excluir</button></>}</li>)}</ul> : <p className={muted}>Nenhum setor cadastrado.</p>}
+    {departments.length ? <ul className="flex flex-wrap gap-1.5">{departments.map(item => <li key={item.id} className="inline-flex max-w-full items-center gap-1.5 break-words rounded-full border border-[#e0e7e0] px-2.5 py-1 text-xs font-medium text-[#152720]"><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: item.color }} aria-hidden="true" />{item.name}<span className="text-[#5d7065]">· {item.memberCount ?? 0} pessoas</span>{canEdit && <><button type="button" className="ml-1 text-[#176548] underline" onClick={() => setEditing(item)}>Editar</button><button type="button" disabled={busy} className="text-red-700 underline disabled:opacity-50" onClick={() => void remove(item)}>Excluir</button></>}</li>)}</ul> : <p className={muted}>Nenhum setor cadastrado.</p>}
     {canEdit && <>
+      <details className="rounded-xl border border-[#e0e7e0] p-3">
+        <summary className="cursor-pointer text-xs font-semibold text-[#176548]">Escolher entre setores comuns</summary>
+        <p className="mt-2 text-xs text-[#5d7065]">Adicione somente os setores usados pela empresa. Depois, atribua colaboradores na seção “Equipe e setores”.</p>
+        {availableSuggestions.length ? <fieldset className="mt-2 grid gap-1 sm:grid-cols-2">
+          <legend className="sr-only">Setores sugeridos</legend>
+          {availableSuggestions.map(name => <label key={name} className="flex items-center gap-2 text-xs">
+            <input type="checkbox" disabled={busy} checked={selectedSuggested.includes(name)}
+              onChange={event => setSelectedSuggested(current => event.target.checked ? [...current,name] : current.filter(item => item !== name))} />
+            {name}
+          </label>)}
+          <button type="button" className={primary + ' mt-2 sm:col-span-2'} disabled={busy || !selectedSuggested.length}
+            onClick={() => void addSuggested()}>{busy ? 'Adicionando…' : `Adicionar selecionados (${selectedSuggested.length})`}</button>
+        </fieldset> : <p className="mt-2 text-xs text-[#5d7065]">Todos os setores sugeridos já foram cadastrados; você ainda pode criar setores personalizados.</p>}
+      </details>
       <button type="button" className="text-xs font-semibold text-[#176548] underline" onClick={() => setEditing(editing ? undefined : { id: '', name: '', color: '#176548', schedule: {}, settings: {} })}>{editing?.id ? 'Cancelar edição' : editing ? 'Cancelar' : '+ Cadastrar setor'}</button>
       {editing && <form onSubmit={event => void submit(event)} className="mt-2 grid gap-2 rounded-xl border border-[#e0e7e0] bg-[#f8f9f6] p-3">
         <strong className="text-xs text-[#152720]">{editing.id ? 'Editar setor' : 'Novo setor'}</strong>

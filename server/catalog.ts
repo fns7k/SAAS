@@ -68,6 +68,37 @@ export async function saveProduct(actor: User, product: Omit<Product,'id'|'creat
   });
 }
 
+export async function importProducts(actor: User, products: Array<Omit<Product,'id'|'createdAt'|'validationStatus'|'isActive'> & {
+  validationStatus?: Product['validationStatus']; isActive?: boolean;
+}>) {
+  return transaction(async () => {
+    let created = 0;
+    let updated = 0;
+    let skipped = 0;
+    const seen = new Set<string>();
+    for (const product of products) {
+      if (seen.has(product.sku.toUpperCase())) { skipped++; continue; }
+      seen.add(product.sku.toUpperCase());
+      const existing = await getProduct(product.sku);
+      await saveProduct(actor, {
+        ...product,
+        capacity: product.capacity ?? existing?.capacity,
+        dimensions: product.dimensions ?? existing?.dimensions,
+        packagingUnit: product.packagingUnit ?? existing?.packagingUnit,
+        officialSourceUrl: product.officialSourceUrl ?? existing?.officialSourceUrl,
+        validationStatus: product.validationStatus ?? existing?.validationStatus ?? 'PENDING_VALIDATION',
+        isActive: product.isActive ?? existing?.isActive ?? true,
+        availability: product.availability ?? existing?.availability,
+        sustainability: product.sustainability ?? existing?.sustainability,
+        imageUrl: product.imageUrl ?? existing?.imageUrl ?? null,
+      }, existing?.id);
+      if (existing) updated++;
+      else created++;
+    }
+    return { created, updated, skipped };
+  });
+}
+
 export async function deleteProduct(actor: User, id: string) {
   return transaction(async () => {
     if (!(await query('DELETE FROM products WHERE id=$1', [id])).rowCount) throw new HttpError(404, 'Produto não encontrado.');

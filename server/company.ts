@@ -63,7 +63,11 @@ export async function saveCompany(actor: User, data: Partial<CompanyConfig>) {
 const departmentColumns = `id,name,parent_id AS "parentId",color,schedule,settings,customer_visible AS "customerVisible",
   routing_rules AS "routingRules",created_at AS "createdAt",updated_at AS "updatedAt"`;
 export async function listDepartments() {
-  return rows(`SELECT ${departmentColumns} FROM departments ORDER BY name`);
+  return rows(`SELECT ${departmentColumns},
+    (SELECT count(*)::int FROM tenant_user_departments d
+      JOIN users u ON u.id=d.user_id AND u.is_active
+      WHERE d.department_id=departments.id) AS "memberCount"
+    FROM departments ORDER BY name`);
 }
 export async function saveDepartment(actor: User, data: {
   name:string; parentId?:string|null; color:string; schedule?:Record<string,unknown>; settings?:Record<string,unknown>;

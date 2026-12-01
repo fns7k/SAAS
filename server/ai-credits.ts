@@ -36,7 +36,7 @@ async function readBalance(tenantId: string) {
       spent.monthly::float8 AS "monthlyUsed",
       greatest(0,(SELECT coalesce(sum(credits),0) FROM ai_credit_grants WHERE tenant_id=t.id)-spent.extra)::float8 AS "extraRemaining",
       t.ai_fallback_message AS "fallbackMessage",
-      coalesce(t.active AND s.status='ACTIVE' AND p.active AND p.gemini_ai,false) AS enabled,
+      coalesce(t.active AND s.status='ACTIVE' AND p.active AND p.openai_ai,false) AS enabled,
       historical.average AS "averageCreditsPerResolvedConversation"
     FROM tenants t CROSS JOIN period CROSS JOIN spent CROSS JOIN historical
     LEFT JOIN tenant_subscriptions s ON s.tenant_id=t.id LEFT JOIN plans p ON p.id=s.plan_id
@@ -77,12 +77,10 @@ function lockTenant(tenantId: string) {
   return one('SELECT id FROM tenants WHERE id=$1 FOR NO KEY UPDATE', [tenantId]);
 }
 
-interface UsageMetadata {
-  promptTokenCount?: number;
-  candidatesTokenCount?: number;
-  thoughtsTokenCount?: number;
-  toolUsePromptTokenCount?: number;
-  totalTokenCount?: number;
+interface ProviderUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
 }
 
 interface CreditRequest {
@@ -92,7 +90,7 @@ interface CreditRequest {
   conversationId?: string;
 }
 
-export async function chargeAIRequest<T extends { usageMetadata?: UsageMetadata }>(
+export async function chargeAIRequest<T extends { usage?: ProviderUsage }>(
   request: CreditRequest, generate: () => Promise<T>,
 ) {
   const { tenantId, requestId, conversationId, model } = request;
@@ -108,14 +106,13 @@ export async function chargeAIRequest<T extends { usageMetadata?: UsageMetadata 
     }
 
     const result = await generate();
-    const usage = result.usageMetadata;
-    if (!usage || [usage.promptTokenCount, usage.candidatesTokenCount, usage.totalTokenCount].every(value => value == null)) {
+    const usage = result.usage;
+    if (!usage || [usage.inputTokens, usage.outputTokens, usage.totalTokens].every(value => value == null)) {
       throw new HttpError(502, 'O provedor de IA não informou o consumo da solicitação.');
     }
-    const prompt = usage.promptTokenCount ?? 0;
-    const completion = usage.candidatesTokenCount ?? 0;
-    const total = usage.totalTokenCount ??
-      (prompt + completion + (usage.thoughtsTokenCount ?? 0) + (usage.toolUsePromptTokenCount ?? 0));
+    const prompt = usage.inputTokens ?? 0;
+    const completion = usage.outputTokens ?? 0;
+    const total = usage.totalTokens ?? prompt + completion;
     const credits = Math.ceil(total / 1000);
     const monthly = Math.min(credits, monthlyRemaining);
     const extra = Math.min(credits - monthly, balance.extraRemaining);

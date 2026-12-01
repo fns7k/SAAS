@@ -6,6 +6,9 @@
   "functions": {
     "api/dispatch.ts": { "maxDuration": 60 }
   },
+  "redirects": [
+    { "source": "/", "has": [{ "type": "host", "value": { "eq": "circledesk.com.br" } }], "destination": "/site", "permanent": false }
+  ],
   "headers": [
     { "source": "/:path*", "headers": [
       { "key": "Strict-Transport-Security", "value": "max-age=31536000" },
@@ -17,7 +20,8 @@
     ] }
   ],
   "rewrites": [
-    { "source": "/api/:path*", "destination": "/api/dispatch?__route=:path*" },
+    { "source": "/api", "destination": "/api/dispatch" },
+    { "source": "/api/:__route(.+)", "destination": "/api/dispatch" },
     { "source": "/login", "destination": "/index.html" },
     { "source": "/tenant-login", "destination": "/index.html" },
     { "source": "/site", "destination": "/index.html" },

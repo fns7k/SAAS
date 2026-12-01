@@ -14,6 +14,7 @@ import { ModuleState } from '../layout/ModuleState';
 
 const formatCreditNumber = new Intl.NumberFormat('pt-BR');
 const formatBRL = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+const recommendedSystemInstruction = 'Você é o assistente virtual da empresa. Responda em português do Brasil com clareza e cordialidade. Não invente informações de produtos, preços, disponibilidade, entregas ou políticas. Use as fontes cadastradas para fatos da empresa; quando não houver informação confirmada, explique isso e solicite ajuda humana.';
 const nextCreditRenewal = (periodStart:string) => {
   const current=new Date(periodStart);
   return new Date(Date.UTC(current.getUTCFullYear(),current.getUTCMonth()+1,1));
@@ -226,9 +227,14 @@ export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManag
                 <Sparkles size={18} aria-hidden="true" />
                 Instruções do sistema
               </label>
-              <span className="vz-module-tag" data-tone="green">Google Gemini</span>
+              <span className="vz-module-tag" data-tone="green">OpenAI</span>
             </div>
 
+            <p className="text-xs text-muted-foreground">As regras de precisão e uso de fontes são aplicadas pelo sistema mesmo quando esta instrução é personalizada.</p>
+            <button type="button" className="rounded-lg border px-3 py-1.5 text-xs font-semibold"
+              onClick={() => setConfig({ ...config, systemInstruction: recommendedSystemInstruction })}>
+              Usar instrução recomendada
+            </button>
             <textarea
               id="ai-system-instruction"
               value={config.systemInstruction}
@@ -266,9 +272,23 @@ export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManag
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Modelo de IA Oficial</label>
-                <input required value={config.model} onChange={e => setConfig({ ...config, model: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+                <label className="block text-slate-600 font-medium mb-1" htmlFor="ai-model-mode">Roteamento do modelo</label>
+                <select id="ai-model-mode" value={config.modelMode}
+                  onChange={e => setConfig({ ...config, modelMode: e.target.value === 'CUSTOM' ? 'CUSTOM' : 'PLAN' })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2">
+                  <option value="PLAN">Automático pelo plano</option>
+                  <option value="CUSTOM">Personalizar para esta empresa</option>
+                </select>
+                {config.modelMode === 'PLAN' ?
+                  <p className="mt-1 text-slate-500">Modelo efetivo: {config.model}</p> :
+                  <label className="mt-2 block text-slate-600 font-medium">Modelo personalizado
+                    <select value={config.model} onChange={e => setConfig({ ...config, model: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+                      <option value="gpt-5-nano">gpt-5-nano · US$ 0,05 entrada / US$ 0,40 saída por 1M tokens</option>
+                      <option value="gpt-5-mini">gpt-5-mini · US$ 0,25 entrada / US$ 2,00 saída por 1M tokens</option>
+                    </select>
+                  </label>}
+                <p className="mt-1 text-slate-500">O modo automático usa nano no Essencial e mini no Profissional/Enterprise.</p>
               </div>
 
               <div>
@@ -278,22 +298,6 @@ export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManag
                   value={config.toneOfVoice}
                   onChange={(e) => setConfig({ ...config, toneOfVoice: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between mb-1">
-                  <label className="text-slate-600 font-medium">Temperatura: {config.temperature}</label>
-                  <span className="text-slate-400 text-[10px]">Mais preciso &bull; Baixa criatividade</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={config.temperature}
-                  onChange={(e) => setConfig({ ...config, temperature: parseFloat(e.target.value) })}
-                  className="w-full accent-emerald-600"
                 />
               </div>
 
@@ -447,12 +451,20 @@ export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManag
                   Intenção: {simResult.detectedIntent}
                 </span>
                 <span className="text-slate-500">
-                  Créditos usados {simResult.creditsUsed ?? '—'}
+                  Confiança {Math.round(simResult.confidenceScore * 100)}% · Créditos {simResult.creditsUsed ?? '—'}
                 </span>
               </div>
 
               <div className="text-slate-800 whitespace-pre-wrap leading-relaxed text-[11px]">
                 {simResult.replyText}
+              </div>
+              <div className="border-t border-slate-200 pt-2">
+                <p className="font-semibold text-slate-700">Fontes usadas</p>
+                {simResult.sourcesCited.length ? <ul className="mt-1 list-inside list-disc text-slate-600">
+                  {simResult.sourcesCited.map(source => <li key={source.documentId}>
+                    {source.sourceUrl ? <a href={source.sourceUrl} target="_blank" rel="noreferrer" className="underline">{source.title}</a> : source.title}
+                  </li>)}
+                </ul> : <p className="mt-1 text-slate-500">Nenhuma fonte citada nesta resposta.</p>}
               </div>
 
               {simResult.shouldHandoff && (

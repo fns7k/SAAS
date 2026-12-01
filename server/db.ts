@@ -5,6 +5,7 @@ import type { AIConfiguration, User } from './types.js';
 
 const clients = new AsyncLocalStorage<PoolClient>();
 const tenantScopes = new AsyncLocalStorage<string | undefined>();
+const migrationsDirectory = new URL('../database/migrations/', import.meta.url);
 export const vitazzaTenantId = '00000000-0000-4000-8000-000000000001';
 export const tenantId = () => tenantScopes.getStore();
 export function withTenant<T>(id: string, work: () => T) {
@@ -85,20 +86,25 @@ export async function initializeDatabase() {
     await query("SET LOCAL statement_timeout = '5min'");
     await query('SELECT pg_advisory_xact_lock(20261127)');
     await query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz DEFAULT now())');
-    const migrations = (await readdir('database/migrations')).filter(name => name.endsWith('.sql')).sort();
+    const migrations = (await readdir(migrationsDirectory)).filter(name => name.endsWith('.sql')).sort();
     for (const name of migrations) {
       if (await one('SELECT 1 FROM schema_migrations WHERE name=$1', [name])) continue;
       // The previous Compose file initialized the original schema directly.
       const existing = name === '001_initial_schema.sql' && await one("SELECT 1 WHERE to_regclass('conversations') IS NOT NULL AND to_regclass('knowledge_chunks') IS NOT NULL");
       if (!existing) {
-        const sql = await readFile(`database/migrations/${name}`, 'utf8');
-        await query(sql.replace(/^\s*BEGIN;\s*([\s\S]*)\s*COMMIT;\s*$/i, '$1'));
+        try {
+          const sql = await readFile(new URL(name, migrationsDirectory), 'utf8');
+          await query(sql.replace(/^\s*BEGIN;\s*([\s\S]*)\s*COMMIT;\s*$/i, '$1'));
+        } catch (error) {
+          console.error('Falha na migração:', name);
+          throw error;
+        }
       }
       await query('INSERT INTO schema_migrations(name) VALUES ($1)', [name]);
     }
     await query("SELECT set_config('vitazza.tenant_id',$1,true)", [vitazzaTenantId]);
     if (process.env.SEED_VITAZZA === 'true' && !await one("SELECT 1 FROM schema_migrations WHERE name='seed/001_seed_vitazza.sql'")) {
-      await query(await readFile('database/seeds/001_seed_vitazza.sql', 'utf8'));
+      await query(await readFile(new URL('../database/seeds/001_seed_vitazza.sql', import.meta.url), 'utf8'));
       await query("INSERT INTO schema_migrations(name) VALUES ('seed/001_seed_vitazza.sql')");
     }
     const missingChunks = await rows<{ id: string; content: string }>(`SELECT id, content FROM knowledge_documents d
@@ -118,10 +124,10 @@ export async function initializeDatabase() {
 
 export async function provisionAIConfig() {
   await query('INSERT INTO ai_config(settings) VALUES ($1) ON CONFLICT DO NOTHING', [{
-      model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
-      systemInstruction: 'Atenda em português do Brasil. Fundamente informações comerciais nas fontes cadastradas e encaminhe ao atendimento humano quando necessário.',
+      model: process.env.OPENAI_MODEL_DEFAULT || 'gpt-5-nano',
+      modelMode: 'PLAN',
+      systemInstruction: 'Você é o assistente virtual da empresa. Responda em português do Brasil com clareza e cordialidade. Não invente informações de produtos, preços, disponibilidade, entregas ou políticas. Use as fontes cadastradas para fatos da empresa; quando não houver informação confirmada, explique isso e solicite ajuda humana.',
       toneOfVoice: 'Cordial e profissional',
-      temperature: 0.2,
       confidenceThreshold: 0.75,
       autoHandoffOnLowConfidence: true,
       enabled: true,
@@ -138,7 +144,7 @@ export async function closeDatabase() {
 export async function getAIConfig() {
   const record = await one<{ settings: Omit<AIConfiguration, 'id' | 'updatedAt'>; updated_at: Date }>('SELECT settings, updated_at FROM ai_config');
   if (!record) throw new Error('Configuração da IA indisponível.');
-  return { ...record.settings, id: 'default', updatedAt: record.updated_at.toISOString() };
+  return { ...record.settings, modelMode: record.settings.modelMode ?? 'PLAN', id: 'default', updatedAt: record.updated_at.toISOString() };
 }
 
 export async function audit(action: string, entity: string, actor?: User, resourceId?: string, details?: Record<string, unknown>) {

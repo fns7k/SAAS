@@ -15,30 +15,47 @@ export async function indexDocument(id: string, content: string) {
 
 type Match = SourceCitation & { content: string; score: number };
 
+const locationQuestion = /\b(?:onde (?:fica|ficam|esta localizada|se localiza|voces ficam|a empresa fica|a loja fica)|em (?:qual|que) cidade|endereco fisico|localizacao fisica)\b|^(?:qual (?:e )?o )?(?:endereco|localizacao)(?: (?:da|do|de) .+)?[?.!]*$/;
+const physicalAddress = String.raw`\m(?:rua|avenida|rodovia|travessa|alameda|pra[cç]a)\s+[[:alpha:]]+[^.!?]{0,90}[0-9]|\mcep\s*:?\s*[0-9]{5}-?[0-9]{3}\M`;
+const locationStatement = String.raw`\m(?:atende a partir de|(?:fica|est[aá]) localizad[ao] em|(?:tem|possui) sede em|sede (?:fica )?em|localizad[ao] em)\s+[[:alpha:]]`;
+
 export const ragService = {
   async searchContext(search: string, options = { knowledgeRAG: true, catalogSearch: true }) {
-    const matches = await rows<Match>(`
+    const normalized = search.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/\s+/g, ' ');
+    const seekingLocation = locationQuestion.test(normalized) &&
+      !/\b(?:pedido|entrega|site|catalogo|menu|produto|estoque|e-mail|email|link)\b/.test(normalized);
+    const skuTokens = search.toLowerCase().match(/[\p{L}\p{N}]+(?:[-._/][\p{L}\p{N}]+)*/gu) ?? [];
+    const matches = seekingLocation ? await rows<Match>(`
+      SELECT d.id AS "documentId", d.title, d.category, d.source_url AS "sourceUrl", c.content,
+        CASE WHEN c.content ~* $2 THEN 0.95::float ELSE 0.85::float END AS score
+      FROM knowledge_documents d JOIN knowledge_chunks c ON c.document_id=d.id
+      WHERE $1 AND d.is_active AND d.is_verified AND (c.content ~* $2 OR c.content ~* $3)
+      ORDER BY score DESC, d.id, c.chunk_index LIMIT 5`, [options.knowledgeRAG, physicalAddress, locationStatement])
+    : await rows<Match>(`
       WITH search AS (
-        SELECT coalesce(string_agg(quote_literal(term), ' | '), '')::tsquery AS terms
+        SELECT coalesce(string_agg(quote_literal(term), ' | '), '')::tsquery AS terms,
+          plainto_tsquery('portuguese', $1) AS all_terms
         FROM unnest(tsvector_to_array(to_tsvector('portuguese', $1))) AS term
       ), candidates AS (
         SELECT d.id AS "documentId", d.title, d.category, d.source_url AS "sourceUrl", c.content,
-          ts_rank(to_tsvector('portuguese', c.content), search.terms) +
-          ts_rank(to_tsvector('portuguese', d.title || ' ' || d.category), search.terms) AS score
+          ts_rank(document.body, search.terms) + 2 * ts_rank(document.heading, search.terms) +
+          ts_rank(document.heading || document.body, search.all_terms) AS score
         FROM knowledge_documents d JOIN knowledge_chunks c ON c.document_id=d.id CROSS JOIN search
+        CROSS JOIN LATERAL (SELECT to_tsvector('portuguese', c.content) AS body,
+          to_tsvector('portuguese', d.title || ' ' || d.category) AS heading) document
         WHERE $2 AND d.is_active AND d.is_verified AND
-          (to_tsvector('portuguese', c.content) @@ search.terms OR
-           to_tsvector('portuguese', d.title || ' ' || d.category) @@ search.terms)
+          (document.body @@ search.terms OR document.heading @@ search.terms)
         UNION ALL
         SELECT p.id, p.name || ' (SKU ' || p.sku || ')', 'Catálogo: ' || coalesce(pc.name,''), p.official_source_url,
           product.content, ts_rank(to_tsvector('portuguese', product.content), search.terms) +
-          CASE WHEN strpos(lower($1), lower(p.sku)) > 0 THEN 1 ELSE 0 END
+          ts_rank(to_tsvector('portuguese', product.content), search.all_terms) +
+          CASE WHEN lower(p.sku) = ANY($4::text[]) THEN 2 ELSE 0 END
         FROM products p LEFT JOIN product_categories pc ON pc.id=p.category_id CROSS JOIN search
         CROSS JOIN LATERAL (SELECT concat_ws(E'\\n',p.name,p.sku,pc.name,p.description,p.material,p.capacity,p.dimensions,p.packaging_unit,p.availability,p.sustainability) AS content) product
         WHERE $3 AND p.is_active AND p.validation_status IN ('VERIFIED_OFFICIAL','CUSTOM') AND
-          (to_tsvector('portuguese', product.content) @@ search.terms OR strpos(lower($1), lower(p.sku)) > 0)
+          (to_tsvector('portuguese', product.content) @@ search.terms OR lower(p.sku) = ANY($4::text[]))
       )
-      SELECT * FROM candidates ORDER BY score DESC, "documentId" LIMIT 5`, [search, options.knowledgeRAG, options.catalogSearch]);
+      SELECT * FROM candidates ORDER BY score DESC, "documentId" LIMIT 5`, [search, options.knowledgeRAG, options.catalogSearch, skuTokens]);
 
     return {
       contextText: matches.map((match, index) => `[${index + 1}] ${match.title}\n${match.content}`).join('\n\n'),

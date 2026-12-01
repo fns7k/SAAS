@@ -6,9 +6,10 @@ export const hostPattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]
 export const slugPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 export const baseDomain = () => process.env.SAAS_BASE_DOMAIN?.toLowerCase().trim();
 
-function platformHost(host: string) {
-  const configured = process.env.APP_URL && URL.parse(process.env.APP_URL)?.hostname;
-  return host === configured || host === 'circledeskatendimento.vercel.app' || ['localhost','127.0.0.1','[::1]'].includes(host);
+export function platformHosts() {
+  const configured = URL.parse(process.env.APP_URL ?? '')?.hostname;
+  return [configured, baseDomain(), 'circledeskatendimento.vercel.app', 'localhost', '127.0.0.1', '[::1]']
+    .filter((host): host is string => Boolean(host));
 }
 
 export function tenantResolver(req: Request, res: Response, next: NextFunction) {
@@ -19,7 +20,7 @@ export function tenantResolver(req: Request, res: Response, next: NextFunction) 
       throw new HttpError(400, 'Host inválido.');
     const host = URL.parse('http://' + raw)?.hostname.toLowerCase().replace(/\.$/, '');
     if (!host) throw new HttpError(400, 'Host inválido.');
-    const isPlatform = platformHost(host);
+    const isPlatform = platformHosts().includes(host);
     const selector = /^\/widget\//.test(req.path) ? req.query.tenant : undefined;
     if (selector !== undefined && (typeof selector !== 'string' || !slugPattern.test(selector)))
       throw new HttpError(400, 'Empresa inválida.');
@@ -35,15 +36,15 @@ export function tenantResolver(req: Request, res: Response, next: NextFunction) 
 }
 
 export const features = {
-  siteChat: 'site_chat', geminiAI: 'gemini_ai', whatsappMeta: 'whatsapp_meta', orderManagement: 'order_management',
+  siteChat: 'site_chat', openaiAI: 'openai_ai', whatsappMeta: 'whatsapp_meta', orderManagement: 'order_management',
   advancedReports: 'advanced_reports', customDomain: 'custom_domain', internalDepartments: 'internal_departments',
 } as const;
 export type PlanFeature = keyof typeof features;
 
 export async function getPlan() {
   return one<Record<PlanFeature, boolean> & {
-    name: string; contractActive:boolean; maxAgents: number | null; maxDepartments: number | null; maxRagDocuments: number | null;
-  }>(`SELECT p.name,p.max_agents AS "maxAgents",p.max_departments AS "maxDepartments",p.max_rag_documents AS "maxRagDocuments",
+    name: string; slug: string; contractActive:boolean; maxAgents: number | null; maxDepartments: number | null; maxRagDocuments: number | null;
+  }>(`SELECT p.name,p.slug,p.max_agents AS "maxAgents",p.max_departments AS "maxDepartments",p.max_rag_documents AS "maxRagDocuments",
     (s.status='ACTIVE' AND p.active) AS "contractActive",
     ${Object.entries(features).map(([key, column]) => `(s.status='ACTIVE' AND p.active AND p.${column}) AS "${key}"`).join(',')}
     FROM tenant_subscriptions s JOIN plans p ON p.id=s.plan_id`);

@@ -12,7 +12,7 @@ export function createApp() {
   app.disable('x-powered-by');
   if (process.env.TRUST_PROXY_HOPS) app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS));
   app.use(express.json({
-    limit: '256kb',
+    limit: '5mb',
     verify(req, _res, body) {
       if (/\/integrations\/whatsapp\/webhook\/?$/.test(req.url?.split('?')[0] ?? '')) {
         (req as Request & { rawBody?: Buffer }).rawBody = body;
@@ -45,7 +45,7 @@ export function createApp() {
       if ('code' in error) {
         if (error.code === '23505') return res.status(409).json({ error: 'Este registro já existe.' });
         if (error.code === '23503') return res.status(400).json({ error: 'Registro vinculado inválido.' });
-        if (error.code === '42P01' || error.code === '42883') {
+        if (['42P01','42703','42883'].includes(String(error.code))) {
           console.error('Esquema do PostgreSQL incompleto. Execute npm run db:prepare antes de servir a API.');
           return res.status(503).json({error:'O banco precisa ser preparado antes de usar o atendimento.'});
         }

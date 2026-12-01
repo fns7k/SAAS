@@ -16,7 +16,8 @@ export default function dispatch(req: IncomingMessage, res: ServerResponse) {
     const paths = url.searchParams.getAll('__route');
     if (paths.length !== 1 || !/^\/?[A-Za-z0-9_%.-]+(?:\/[A-Za-z0-9_%.-]+)*\/?$/.test(paths[0])) {
       res.statusCode = 404;
-      res.end();
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ error: 'Rota não encontrada.' }));
       return;
     }
     url.searchParams.delete('__route');

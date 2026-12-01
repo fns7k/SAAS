@@ -34,7 +34,7 @@ const widget = (id: string) => '/widget' + conversation(id);
 const write = (body: unknown, method = 'POST') => ({ method, body });
 export type SearchResult = { contextText: string; citations: SourceCitation[]; confidenceScore: number };
 export type AIReply = { replyText: string; detectedIntent: string; confidenceScore: number; sourcesCited: SourceCitation[];
-  creditsUsed?: number; shouldHandoff: boolean; handoffReason?: string };
+  creditsUsed?: number; shouldHandoff: boolean; handoffReason?: string; requiresSources?: boolean };
 export type AICreditBalance = {
   monthlyAllowance: number; monthlyUsed: number; extraRemaining: number; available: number;
   periodStart:string; fallbackMessage: string; enabled: boolean; exhausted: boolean; estimatedConversations: number | null;
@@ -53,12 +53,12 @@ export type Branding = {
   primaryColor: string; secondaryColor: string; privacyUrl: string | null; theme: 'light'|'dark';
 };
 export type PlanFeatures = {
-  siteChat: boolean; geminiAI: boolean; whatsappMeta: boolean; orderManagement: boolean;
+  siteChat: boolean; openaiAI: boolean; whatsappMeta: boolean; orderManagement: boolean;
   advancedReports: boolean; customDomain: boolean; internalDepartments: boolean;
 };
 export type CompanyDomain = {host:string;kind:'SUBDOMAIN'|'CUSTOM';verified:boolean};
-export type PlanAccess = PlanFeatures & { name: string; maxAgents: number|null; maxDepartments: number|null; maxRagDocuments: number|null };
-export type PlanRecord = PlanAccess & { id: string; slug: string; monthlyPriceCents: number; setupFeeCents:number|null; monthlyAICredits: number; active: boolean };
+export type PlanAccess = PlanFeatures & { name: string; slug: string; maxAgents: number|null; maxDepartments: number|null; maxRagDocuments: number|null };
+export type PlanRecord = PlanAccess & { id: string; monthlyPriceCents: number; setupFeeCents:number|null; monthlyAICredits: number; active: boolean };
 export type TenantRecord = {
   id: string; name: string; slug: string; active: boolean; planId: string|null; subscriptionStatus: 'ACTIVE'|'SUSPENDED'|'CANCELED';
   aiCreditOverride: number|null; subdomain: string|null; customDomain: string|null; customDomainVerified: boolean;
@@ -135,6 +135,14 @@ export const api = {
   getProducts: (category?: string, search?: string) => request<Product[]>(pathWithQuery('/products', { category, search })),
   saveProduct: (data: Partial<Product>) => request<Product>(data.id ? '/products/' + data.id : '/products', write(data, data.id ? 'PUT' : 'POST')),
   deleteProduct: (id: string) => request<{ success: boolean }>('/products/' + id, { method: 'DELETE' }),
+  previewProductImport: (records: Record<string, string>[]) =>
+    request<Array<{ status: 'CREATE'|'UPDATE'|'SKIP'|'ERROR'; message?: string }>>('/products/import/preview', write(records)),
+  importProducts: (records: Record<string, string>[]) =>
+    request<{ created: number; updated: number; skipped: number }>('/products/import', write(records)),
+  previewContactImport: (records: Record<string, string>[]) =>
+    request<Array<{ status: 'CREATE'|'UPDATE'|'SKIP'|'ERROR'; message?: string }>>('/workspace/contacts/import/preview', write(records)),
+  importContacts: (records: Record<string, string>[]) =>
+    request<{ created: number; updated: number; skipped: number }>('/workspace/contacts/import', write(records)),
   getAIConfig: () => request<AIConfiguration>('/ai/config'),
   updateAIConfig: (data: AIConfiguration) => request<AIConfiguration>('/ai/config', write(data, 'PUT')),
   simulateAI: (message: string) => request<AIReply>('/ai/simulate', write({ message })),

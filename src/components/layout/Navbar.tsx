@@ -4,14 +4,14 @@ import type { User } from '../../types';
 import { Brand } from './Brand';
 import { getView, type NavView } from './Sidebar';
 
-export type GeminiStatus = { label: string; detail: string; state: 'configured' | 'disabled' | 'unknown' };
+export type AIStatus = { label: string; detail: string; state: 'configured' | 'disabled' | 'unknown' };
 
 const roles: Record<User['role'], string> = { ADMIN: 'Administrador', SUPERVISOR: 'Supervisor', AGENT: 'Operador', AUDITOR: 'Auditor' };
 
 export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu, onQueue, onLogout, onOpenWidgetModal, onNavigate }: {
   currentUser: User;
   currentView: NavView;
-  aiStatus: GeminiStatus;
+  aiStatus: AIStatus;
   waiting?: number;
   onOpenMenu: () => void;
   onQueue: () => void;

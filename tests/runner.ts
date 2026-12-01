@@ -1,24 +1,46 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { Resolver } from 'node:dns/promises';
 import { once } from 'node:events';
-import { readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { createServer as createHttpServer, request as httpRequest, type Server } from 'node:http';
+import { promisify } from 'node:util';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { createApp } from '../server';
 import vercelDispatch from '../api/dispatch';
 import { provisionAdmin } from '../server/auth';
 import { AICreditsExhausted, chargeAIRequest } from '../server/ai-credits';
+import { enforceGrounding, resolveAIModel } from '../server/openai';
 import { closeDatabase, initializeDatabase, query, withTenant } from '../server/db';
 import type { AIConfiguration, Conversation, Delivery, KnowledgeDocument, Product, ReportMetrics, User, WidgetCase } from '../server/types';
 import { DRIVE_COLLOR_IMAGE_BY_SKU, DRIVE_IMAGE_BY_MODEL, resolveProductImageUrl } from '../src/data/driveProductImages';
 import { folderProductGroups } from '../src/data/folderProductGroups';
+import { parseCsv } from '../src/utils/csv';
 
 const external = process.env.TEST_DATABASE_URL;
-if (process.env.TEST_GEMINI === 'true' && !process.env.GEMINI_API_KEY)
-  throw new Error('Configure GEMINI_API_KEY para o teste real solicitado.');
+if (process.env.TEST_OPENAI === 'true' && !process.env.OPENAI_API_KEY)
+  throw new Error('Configure OPENAI_API_KEY para o teste real solicitado.');
 
 async function run() {
+  const parsedCsv = parseCsv('\uFEFFNome;Email;Observação\r\n"Maria; Silva";maria@example.test;"Texto com ""aspas"""\r\n');
+  assert.deepEqual(parsedCsv.headers,['Nome','Email','Observação']);
+  assert.deepEqual(parsedCsv.rows,[['Maria; Silva','maria@example.test','Texto com "aspas"']]);
+  assert.throws(() => parseCsv('nome,email\n"linha sem fechar,teste@example.test'),/aspas não fechadas/);
+  const grounded = enforceGrounding({
+    replyText:'A informação inventada é esta.',detectedIntent:'duvida',confidenceScore:0.9,
+    sourceNumbers:[4],requestsHuman:false,requiresSources:true,resolved:true,
+  },[]);
+  assert.equal(grounded.missingSources,true);
+  assert.match(grounded.replyText,/Não encontrei uma informação confirmada/);
+  assert.deepEqual(grounded.sourcesCited,[]);
+  assert.equal(resolveAIModel('PLAN','gpt-5-mini','essencial'),'gpt-5-nano');
+  assert.equal(resolveAIModel('PLAN','gpt-5-nano','profissional'),'gpt-5-mini');
+  assert.equal(resolveAIModel('CUSTOM','gpt-5-mini','essencial'),'gpt-5-mini');
+  assert.equal(resolveAIModel('PLAN','legacy-model','outro','invalid'),'gpt-5-nano');
+  console.log('✓ Leitura CSV com delimitador, aspas e resposta segura quando faltam fontes');
+
   const photoFiles = (await readdir('public/folder-vtzz/products')).filter(file => file.endsWith('.png')).sort();
   assert.equal(photoFiles.length, 79);
   assert.deepEqual(photoFiles, folderProductGroups.flatMap(group => group.skus.map(sku => sku + '.png')).sort());
@@ -49,11 +71,25 @@ async function run() {
     process.env.ADMIN_EMAIL = 'admin@example.test';
     process.env.ADMIN_NAME = 'Equipe de teste';
     process.env.ADMIN_PASSWORD = 'senha-local-testes-2026';
-    if (process.env.TEST_GEMINI !== 'true') delete process.env.GEMINI_API_KEY;
+    if (process.env.TEST_OPENAI !== 'true') delete process.env.OPENAI_API_KEY;
 
     if (external && (await query("SELECT 1 FROM information_schema.tables WHERE table_schema='public' LIMIT 1")).rowCount)
       throw new Error('TEST_DATABASE_URL precisa apontar para um banco descartável e vazio.');
-    await initializeDatabase();
+    if (pglite) {
+      // The original Compose setup installed this schema before it had a migration ledger.
+      await query(await readFile('database/migrations/001_initial_schema.sql', 'utf8'));
+      await query("INSERT INTO product_categories(name) VALUES ('Categoria existente')");
+    }
+    const prepare = () => promisify(execFile)(process.execPath, ['--import', 'tsx', 'server/prepare.ts'], {
+      env: { ...process.env, DATABASE_MIGRATION_URL: process.env.DATABASE_URL, APP_URL: 'http://localhost:3000' },
+    });
+    await prepare();
+    const applied = () => query('SELECT name, applied_at FROM schema_migrations ORDER BY name').then(result => result.rows);
+    const firstRun = await applied();
+    assert.deepEqual(firstRun.map(row => row.name), (await readdir('database/migrations')).filter(name => name.endsWith('.sql')).sort());
+    if (pglite) assert.equal((await query("SELECT 1 FROM product_categories WHERE name='Categoria existente'")).rowCount, 1);
+    await prepare();
+    assert.deepEqual(await applied(), firstRun);
     await initializeDatabase();
     await provisionAdmin();
     server = createApp().listen(0, '127.0.0.1');
@@ -131,16 +167,33 @@ async function run() {
     assert.equal(emptyMetrics.totalConversations,0);
     assert.equal(emptyMetrics.averageCsat,null);
     assert.equal(emptyMetrics.avgFirstResponseTimeSeconds,null);
-    console.log('✓ Migrações idempotentes, autenticação e banco vazio');
+    console.log('✓ Preparação repetida, migrações registradas, dados existentes preservados e autenticação');
 
     await call('/company/departments',201,{ ...staff, body:{ name:'SAC' } });
     const agent = (await call<User>('/auth/users',201,{ ...staff, body: { name: 'Atendente de teste', email: 'agent@example.test',
       password: 'teste-agente-2026', role: 'AGENT', department: 'SAC' } })).data;
+    const departmentRoster = (await call<Array<{name:string;memberCount:number}>>('/company/departments',200,staff)).data;
+    assert.equal(departmentRoster.find(item=>item.name==='SAC')?.memberCount,1);
     const agentLogin = await call('/auth/login',200,{ body: { email: agent.email, password: 'teste-agente-2026' } });
     const agentCookie = agentLogin.response.headers.get('set-cookie')?.split(';')[0];
     assert.ok(agentCookie);
     await call('/workspace/contacts',201,{...staff,body:{name:'Contato sem e-mail'}});
     const workspaceContact = (await call<{id:string;name:string}>('/workspace/contacts',201,{...staff,body:{name:'Contato workspace',email:'workspace@example.test',phone:'5511999991111'}})).data;
+    const contactRows = [
+      {name:'Contato atualizado via CSV',email:'WORKSPACE@example.test',phone:'+55 (11) 99999-1111',companyName:'Empresa Importada',documentCpfCnpj:'12345678901',isBusiness:'sim'},
+      {name:'Novo contato CSV',email:'novo@example.test',phone:'(11) 99999-2222',companyName:'Nova empresa',documentCpfCnpj:'11223344000155',isBusiness:'PJ'},
+      {name:'Repetição CSV',email:'novo@example.test',phone:'5511999992222'},
+      {name:'Sem identificador',email:'',phone:''},
+    ];
+    const contactPreview = (await call<Array<{status:string}>>('/workspace/contacts/import/preview',200,{...staff,body:contactRows})).data;
+    assert.deepEqual(contactPreview.map(item=>item.status),['UPDATE','CREATE','SKIP','ERROR']);
+    const contactImport = (await call<{created:number;updated:number;skipped:number}>('/workspace/contacts/import',200,
+      {...staff,body:contactRows.slice(0,2)})).data;
+    assert.deepEqual(contactImport,{created:1,updated:1,skipped:0});
+    const importedContact = await query<{company_name:string;is_business:boolean}>(
+      'SELECT company_name,is_business FROM contacts WHERE email=$1',['novo@example.test']);
+    assert.equal(importedContact.rows[0].company_name,'Nova empresa');
+    assert.equal(importedContact.rows[0].is_business,true);
     const workspaceWallet = (await call<{id:string}>('/workspace/wallets',201,{...staff,body:{name:'Carteira workspace'}})).data;
     const workspaceTag = (await call<{id:string}>('/workspace/tags',201,{...staff,body:{name:'VIP workspace',color:'#176548'}})).data;
     await call('/workspace/contacts/'+workspaceContact.id+'/relations',200,{...staff,body:{walletId:workspaceWallet.id,tagId:workspaceTag.id}});
@@ -192,6 +245,17 @@ async function run() {
       material: 'Vidro', availability: 'Disponível', sustainability: 'Embalagem de papelão reaproveitado', validationStatus: 'CUSTOM' };
     const customPhoto = 'https://example.test/produto.png';
     const product = (await call<Product>('/products',201,{ ...staff, body: { ...productBody, imageUrl: ' ' + customPhoto + ' ' } })).data;
+    const productRows = [
+      {sku:'tst-2026',name:'Produto atualizado por CSV',category:'Teste',description:'Dados atualizados',material:'Vidro',validationStatus:'CUSTOM',isActive:'true'},
+      {sku:'BULK-1',name:'Produto importado',category:'Teste',description:'Novo produto',material:'Vidro',validationStatus:'PENDING_VALIDATION',isActive:'false'},
+      {sku:'BULK-1',name:'SKU repetido',category:'Teste',description:'Ignorar repetição',material:'Vidro'},
+    ];
+    const productPreview = (await call<Array<{status:string}>>('/products/import/preview',200,{...staff,body:productRows})).data;
+    assert.deepEqual(productPreview.map(item=>item.status),['UPDATE','CREATE','SKIP']);
+    const productImport = (await call<{created:number;updated:number;skipped:number}>('/products/import',200,
+      {...staff,body:productRows.slice(0,2)})).data;
+    assert.deepEqual(productImport,{created:1,updated:1,skipped:0});
+    assert.equal((await call<Product>('/products/BULK-1',200,staff)).data.isActive,false);
     assert.equal(product.imageUrl, customPhoto);
     await call('/products',409,{ ...staff, body: productBody });
     const updates = { ...productBody, availability: 'Sob encomenda' };
@@ -206,7 +270,12 @@ async function run() {
     const docBody = { title: 'Vitazza Teste — política de reciclagem', category: 'Sustentabilidade',
       content: 'Amostra de homologação: o índice busca fachadas fotovoltaicas e reciclagem de cacos.', isVerified: true };
     const doc = (await call<KnowledgeDocument>('/knowledge',201,{ ...staff, body: docBody })).data;
-    const search = (text: string) => call<{ citations: { documentId: string }[]; confidenceScore: number }>('/knowledge/search',200,{ ...staff, body: { query: text } });
+    const search = (text: string) => call<{ contextText: string; citations: { documentId: string }[]; confidenceScore: number }>('/knowledge/search',200,{ ...staff, body: { query: text } });
+    for (const question of ['onde fica a loja', 'onde fica a empresa', 'Em que cidade vocês ficam?']) {
+      const location = (await search(question)).data;
+      assert.match(location.contextText, /^\[1\] Política comercial e atendimento Vitazza\n.*Mogi das Cruzes/);
+      assert.doesNotMatch(location.contextText, /\[\d+\] Sustentabilidade e materiais Vitazza/);
+    }
     assert.equal((await search('fotovoltaicas')).data.citations[0].documentId,doc.id);
     assert.equal((await search('TST-2026')).data.citations[0].documentId,product.id);
     assert.equal((await search('papelão')).data.citations[0].documentId,product.id);
@@ -218,15 +287,15 @@ async function run() {
 
     const config = (await call<AIConfiguration>('/ai/config',200,staff)).data;
     await call('/ai/config',200,{ ...staff, method: 'PUT', body: { ...config, confidenceThreshold: 0.7, enabled: true } });
-    if (process.env.TEST_GEMINI === 'true') {
+    if (process.env.TEST_OPENAI === 'true') {
       const reply = (await call<{ replyText: string; sourcesCited: { documentId: string }[] }>(
         '/ai/simulate',200,{ ...staff, body: { message: 'O que a fábrica de teste usa segundo a política sobre cacos reciclados? Cite a fonte.' } })).data;
       assert.ok(reply.replyText);
       assert.ok(reply.sourcesCited.some(source => source.documentId === doc.id));
-      console.log('✓ Gemini real com fonte recuperada');
+      console.log('✓ OpenAI real com fonte recuperada');
     } else {
       await call('/ai/simulate',503,{ ...staff, body: { message: 'cacos reciclados' } });
-      console.log('✓ IA sem credencial retorna 503. Gemini real requer TEST_GEMINI=true.');
+      console.log('✓ IA sem credencial retorna 503. OpenAI real requer TEST_OPENAI=true.');
     }
 
     const data = { contactName: 'Visitante de teste', contactEmail: 'titular@example.test', consent: true };
@@ -339,6 +408,8 @@ async function run() {
     await call('/privacy/retention',200,{ ...staff, method: 'PUT', body: { days: 90 } });
     await call('/privacy/retention/apply',200,{ ...staff, body: { confirm: true } });
     await call('/products/' + product.id,200,{ ...staff, method: 'DELETE' });
+    const bulkProduct = (await call<Product>('/products/BULK-1',200,staff)).data;
+    await call('/products/' + bulkProduct.id,200,{ ...staff, method: 'DELETE' });
     await call('/knowledge/' + doc.id,200,{ ...staff, method: 'DELETE' });
     // The production catalogue/RAG baseline is installed by migration 005.
     // Deleting the test document must not remove approved Vitazza sources.
@@ -357,6 +428,8 @@ async function run() {
     const seed = (await call<KnowledgeDocument[]>('/knowledge',200,staff)).data;
     assert.ok(seed.length >= 2);
     assert.ok((await search('Guttermann')).data.citations.length > 0);
+    assert.match((await search('Qual é o endereço da empresa?')).data.contextText,
+      /^\[1\] Endereço da Vitazza.*\n.*Rua Guttermann/);
     await call('/knowledge/' + seed[0].id,200,{ ...staff, method: 'DELETE' });
     await initializeDatabase();
     assert.ok((await call<KnowledgeDocument[]>('/knowledge',200,staff)).data.length >= 1);
@@ -399,10 +472,10 @@ async function run() {
     await query('UPDATE tenant_subscriptions SET ai_credit_override=$2 WHERE tenant_id=$1',
       [tenantId, currentMonthUsage.rows[0].used + 1]);
     let providerCalls = 0;
-    const consume = (totalTokenCount: number) => chargeAIRequest({ tenantId, requestId: randomUUID(), model: 'gemini-test' },
+    const consume = (totalTokenCount: number) => chargeAIRequest({ tenantId, requestId: randomUUID(), model: 'openai-test' },
       async () => {
         providerCalls++;
-        return { usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 200, totalTokenCount } };
+        return { usage: { inputTokens: 500, outputTokens: 200, totalTokens: totalTokenCount } };
       });
     await consume(1001);
     const balances = await Promise.allSettled([consume(1001), consume(1001)]);
@@ -410,7 +483,7 @@ async function run() {
     const refused = balances.find(result => result.status === 'rejected');
     assert.ok(refused?.reason instanceof AICreditsExhausted, String(refused?.reason));
     const ledger = await query(`SELECT prompt_tokens,completion_tokens,monthly_credits,extra_credits,overage_credits
-      FROM ai_usage_logs WHERE tenant_id=$1 AND model_name='gemini-test' ORDER BY monthly_credits DESC`, [tenantId]);
+      FROM ai_usage_logs WHERE tenant_id=$1 AND model_name='openai-test' ORDER BY monthly_credits DESC`, [tenantId]);
     assert.deepEqual(ledger.rows, [
       { prompt_tokens: 500, completion_tokens: 200, monthly_credits: 1, extra_credits: 1, overage_credits: 0 },
       { prompt_tokens: 500, completion_tokens: 200, monthly_credits: 0, extra_credits: 1, overage_credits: 1 },
@@ -443,26 +516,37 @@ async function run() {
     assert.equal((await call<{extraRemaining:number}>('/ai/credits',200,{...staff,cookieOverride:tenantAdminCookie})).data.extraRemaining,3000);
     await call('/master/ai-credit-package-requests/'+creditHistory.requests[0].id,409,
       {...staff,method:'PATCH',body:{action:'ACTIVATE'}});
-    console.log('✓ Franquia mensal, pacote idempotente, saldo concorrente e fallback humano sem chamada ao Gemini');
+    console.log('✓ Franquia mensal, pacote idempotente, saldo concorrente e fallback humano sem chamada à OpenAI');
 
     const planData = {
       slug:'essencial-teste', name:'Essencial teste', monthlyPriceCents:9900, setupFeeCents:null, monthlyAICredits:12, active:true,
-      maxAgents:1, maxDepartments:2, maxRagDocuments:1, siteChat:true, geminiAI:false, whatsappMeta:false,
+      maxAgents:1, maxDepartments:2, maxRagDocuments:1, siteChat:true, openaiAI:false, whatsappMeta:false,
       orderManagement:false, advancedReports:false, customDomain:false, internalDepartments:false,
     };
     const basicPlan = (await call<{id:string}>('/master/plans',201,{ ...staff, body:planData })).data;
     const proPlan = (await call<{id:string}>('/master/plans',201,{ ...staff, body:{
-      ...planData,slug:'pro-teste',name:'Profissional teste',geminiAI:true,whatsappMeta:true,orderManagement:true,
+      ...planData,slug:'pro-teste',name:'Profissional teste',openaiAI:true,whatsappMeta:true,orderManagement:true,
       advancedReports:true,customDomain:true,internalDepartments:true,monthlyAICredits:80,maxDepartments:4,
     } })).data;
     const newTenant = {
       slug:'oficina',name:'Oficina',active:true,planId:basicPlan.id,
       admin:{name:'Outra administradora',email:admin.email,password:'senha-oficina-testes-2026'},
     };
+    process.env.SAAS_BASE_DOMAIN = 'circledesk.com.br';
+    process.env.APP_URL = 'https://app.circledesk.com.br';
+    await call('/master/tenants',400,{ ...staff, body:{ ...newTenant, subdomain:'app.circledesk.com.br' } });
+    await call('/master/tenants',400,{ ...staff, body:{ ...newTenant, planId:proPlan.id, customDomain:'circledeskatendimento.vercel.app' } });
     const second = (await call<{id:string;subdomain:string}>('/master/tenants',201,{ ...staff, body:newTenant })).data;
-    assert.equal(second.subdomain,'oficina.localhost');
+    assert.equal(second.subdomain,'oficina.circledesk.com.br');
     const secondaryHost = { host:second.subdomain };
     await call('/branding',404,{ host:'dominio-desconhecido.test' });
+    for (const host of ['circledesk.com.br','app.circledesk.com.br','circledeskatendimento.vercel.app']) {
+      const brand = await call<{name:string}>('/branding',200,{ host });
+      assert.equal(brand.data.name,'Vitazza');
+    }
+    const fallbackLogin = await call<{localLogin:boolean;platformLoginUrl:string}>('/public/tenants/vitazza/access',200,secondaryHost);
+    assert.equal(fallbackLogin.data.localLogin,false);
+    assert.equal(fallbackLogin.data.platformLoginUrl,'https://app.circledesk.com.br/tenant-login');
     const otherLogin = await call<{user:User}>('/auth/login',200,{ ...secondaryHost, body:newTenant.admin });
     const otherCookie = otherLogin.response.headers.get('set-cookie')?.split(';')[0];
     assert.ok(otherCookie);
@@ -541,10 +625,22 @@ async function run() {
     await call('/master/tenants/'+second.id,200,{ ...staff,method:'PUT',body:{...tenantUpdate,name:branding.name,planId:proPlan.id,customDomain:'chat.oficina.test'} });
     assert.deepEqual((await call<{grants:unknown[];requests:unknown[]}>('/ai/credits/history',200,otherStaff)).data,
       {grants:[],requests:[]});
-    await call('/company/domains/custom',400,{...otherStaff,method:'PUT',body:{host:'reservado.localhost'}});
+    await call('/company/domains/custom',400,{...otherStaff,method:'PUT',body:{host:'reservado.circledesk.com.br'}});
     await call('/company/domains/custom',200,{...otherStaff,method:'PUT',body:{host:'chat.oficina.test'}});
     await call('/branding',404,{host:'chat.oficina.test'});
-    await query("UPDATE tenant_domains SET verified_at=now() WHERE host='chat.oficina.test'");
+    const resolveTxt = Resolver.prototype.resolveTxt;
+    let dnsRecords = [['vitazza-tenant=outra-empresa']];
+    Resolver.prototype.resolveTxt = async hostname => {
+      assert.equal(hostname,'_vitazza.chat.oficina.test');
+      return dnsRecords;
+    };
+    try {
+      await call('/master/tenants/'+second.id+'/verify-domain',409,{...staff,body:{}});
+      dnsRecords = [['vitazza-tenant=', second.id]];
+      await call('/master/tenants/'+second.id+'/verify-domain',200,{...staff,body:{}});
+    } finally {
+      Resolver.prototype.resolveTxt = resolveTxt;
+    }
     assert.equal((await call<{name:string}>('/branding',200,{host:'chat.oficina.test'})).data.name,branding.name);
     assert.equal((await call<{monthlyAllowance:number}>('/ai/credits',200,otherStaff)).data.monthlyAllowance,80);
     await call('/reports/overview',200,otherStaff);
@@ -575,12 +671,16 @@ async function run() {
     assert.ok((await call<{completed:number}>('/cron/maintenance',200,{authorization:'Bearer '+cronSecret})).data.completed >= 2);
     assert.equal((await call<{completed:number}>('/cron/maintenance',200,{authorization:'Bearer '+cronSecret})).data.completed,0);
     vercelServer = createHttpServer(vercelDispatch).listen(0,'127.0.0.1');
+    process.env.COOKIE_SECURE = 'true';
     await once(vercelServer,'listening');
     const vercelAddress = vercelServer.address();
     assert.ok(vercelAddress && typeof vercelAddress !== 'string');
-    const routed = await fetch('http://127.0.0.1:'+vercelAddress.port+'/api/dispatch?__route=v1%2Fwidget%2Fconfig&tenant=oficina');
+    const vercelRoot = 'http://127.0.0.1:'+vercelAddress.port;
+    const routed = await fetch(vercelRoot+'/api/dispatch?__route=v1%2Fwidget%2Fconfig&tenant=oficina');
     assert.equal(routed.status,200);
     assert.equal((await routed.json()).branding.name,'Oficina Azul');
+    assert.equal((await fetch(vercelRoot+'/api/dispatch?__route=health')).status,200);
+    assert.equal((await fetch(vercelRoot+'/api/dispatch')).status,404);
     console.log('✓ Tenant independente por domínio, autenticação e RLS, marca do widget, limites e troca de plano');
     await call('/auth/logout',200,{ ...staff, body: {} });
     await call('/auth/me',401,staff);

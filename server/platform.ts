@@ -2,7 +2,7 @@ import { Resolver } from 'node:dns/promises';
 import { z } from 'zod';
 import { HttpError, passwordHash } from './auth.js';
 import { one, provisionAIConfig, query, rows, transaction, vitazzaTenantId } from './db.js';
-import { baseDomain, features, hostPattern, slugPattern } from './tenancy.js';
+import { baseDomain, features, hostPattern, platformHosts, slugPattern } from './tenancy.js';
 
 const slug = z.string().regex(slugPattern);
 const host = z.string().trim().toLowerCase().max(253).regex(hostPattern);
@@ -12,7 +12,7 @@ const integer = z.int().min(0).max(2_147_483_647);
 export const planInput = z.object({
   slug, name: text(120), monthlyPriceCents: integer, setupFeeCents: integer.nullable(), monthlyAICredits: integer, active: z.boolean(),
   maxAgents: integer.nullable(), maxDepartments: integer.nullable(), maxRagDocuments: integer.nullable(),
-  siteChat: z.boolean(), geminiAI: z.boolean(), whatsappMeta: z.boolean(), orderManagement: z.boolean(),
+  siteChat: z.boolean(), openaiAI: z.boolean(), whatsappMeta: z.boolean(), orderManagement: z.boolean(),
   advancedReports: z.boolean(), customDomain: z.boolean(), internalDepartments: z.boolean(),
 });
 export const tenantInput = z.object({
@@ -70,9 +70,7 @@ async function saveDomain(tenantId: string, kind: 'SUBDOMAIN'|'CUSTOM', domain?:
 
 function validateCustomDomain(domain: string) {
   const suffix = baseDomain();
-  const mainHost = process.env.APP_URL && URL.parse(process.env.APP_URL)?.hostname;
-  if (domain === mainHost || domain === 'localhost' || domain === '127.0.0.1' ||
-    (suffix && (domain === suffix || domain.endsWith('.'+suffix)))) {
+  if (platformHosts().includes(domain) || (suffix && domain.endsWith('.'+suffix))) {
     throw new HttpError(400,'Use um domínio próprio fora do domínio-base da plataforma.');
   }
 }
@@ -125,11 +123,11 @@ export async function saveTenant(data: TenantInput, id?: string) {
   const suffix = baseDomain();
   const subdomain = data.subdomain === undefined && !id && suffix ? data.slug + '.' + suffix : data.subdomain;
   if (!id && !subdomain) throw new HttpError(400,'Configure SAAS_BASE_DOMAIN para criar o endereço de acesso da empresa.');
-  if (subdomain && (!suffix || !subdomain.endsWith('.'+suffix) || subdomain.slice(0,-suffix.length-1).includes('.')))
+  if (subdomain && (!hostPattern.test(subdomain) || subdomain.length > 253 ||
+    !suffix || !subdomain.endsWith('.'+suffix) || subdomain.slice(0,-suffix.length-1).includes('.')))
     throw new HttpError(400, 'Informe um subdomínio de primeiro nível do domínio-base da plataforma.');
-  const mainHost = process.env.APP_URL && URL.parse(process.env.APP_URL)?.hostname;
   if (data.customDomain) validateCustomDomain(data.customDomain);
-  if ([subdomain,data.customDomain].some(value => value && (value === mainHost || value === 'localhost' || value === '127.0.0.1')))
+  if (subdomain && platformHosts().includes(subdomain))
     throw new HttpError(400, 'O domínio principal está reservado.');
   const initialPassword = data.admin && await passwordHash(data.admin.password);
   return transaction(async () => {

@@ -5,17 +5,18 @@ import { cookieToken, currentUser, HttpError, login, logout, passwordHash, requi
 import { audit, getAIConfig, one, query, rows, tenantId, transaction, vitazzaTenantId, withoutTenant } from './db.js';
 import * as conversations from './conversations.js';
 import * as catalog from './catalog.js';
+import { importContacts, previewContactImport } from './contact-import.js';
 import * as operations from './operations.js';
 import { channelEnabled, channels, listIntegrations, testConnection, verifyMetaSignature, sendWhatsApp, requestPhoneCall, listMetaTemplates, metaSettings } from './integrations.js';
 import { dispatchCampaign } from './campaigns.js';
 import { deliverWebhook, validateWebhookUrl, webhookEventTypes } from './webhooks.js';
-import { geminiService } from './gemini.js';
+import { effectiveAIConfig, openaiService } from './openai.js';
 import { getAICredits, grantAICredits, setAIFallbackMessage } from './ai-credits.js';
 import { aiCreditPackages, type AICreditPackageCode } from './ai-credit-packages.js';
 import { ragService } from './rag.js';
 import * as company from './company.js';
 import * as platform from './platform.js';
-import { checkPlanLimit, getBranding, getPlan, isPlatformAdministrator, legacyEnv, requirePlanFeature, type PlanFeature } from './tenancy.js';
+import { checkPlanLimit, getBranding, getPlan, isPlatformAdministrator, legacyEnv, platformHosts, requirePlanFeature, type PlanFeature } from './tenancy.js';
 import type { User } from './types.js';
 
 export const apiRouter = Router({caseSensitive:true});
@@ -48,27 +49,37 @@ function widgetCookieOptions() {
   return { httpOnly:true, secure, partitioned:secure, sameSite:secure ? 'none' as const : 'lax' as const, path:'/' };
 }
 const json = <T>(schema: z.ZodType<T>, req: Request) => schema.parse(req.body ?? {});
+const csvImportRows = z.array(z.record(z.string(), z.string().max(20_000))).min(1).max(500);
 
 apiRouter.get('/public/plans', route(async (_req, res) => withoutTenant(async () => {
   const plans = await rows(`SELECT id,slug,name,monthly_price_cents AS "monthlyPriceCents",setup_fee_cents AS "setupFeeCents",monthly_ai_credits AS "monthlyAICredits",
-    max_agents AS "maxAgents",max_departments AS "maxDepartments",site_chat AS "siteChat",gemini_ai AS "geminiAI",
+    max_agents AS "maxAgents",max_departments AS "maxDepartments",site_chat AS "siteChat",openai_ai AS "openaiAI",
     whatsapp_meta AS "whatsappMeta",order_management AS "orderManagement",advanced_reports AS "advancedReports",
      custom_domain AS "customDomain",internal_departments AS "internalDepartments" FROM plans WHERE active AND slug <> 'vitazza-inicial' ORDER BY monthly_price_cents`);
   res.json(plans);
 })));
-apiRouter.get('/public/tenants/:slug/access', route(async (req, res) => withoutTenant(async () => {
-  const slug = String(req.params.slug).toLowerCase().trim();
-  const tenant = await one<{id:string; slug:string; displayName:string; host:string|null}>(
-    `SELECT t.id,t.slug,t.display_name AS "displayName",coalesce(c.host,s.host) AS host
-     FROM tenants t LEFT JOIN tenant_domains s ON s.tenant_id=t.id AND s.kind='SUBDOMAIN' AND s.verified_at IS NOT NULL
-     LEFT JOIN tenant_subscriptions sub ON sub.tenant_id=t.id AND sub.status='ACTIVE'
-     LEFT JOIN plans p ON p.id=sub.plan_id AND p.active AND p.custom_domain
-     LEFT JOIN tenant_domains c ON c.tenant_id=t.id AND c.kind='CUSTOM' AND c.verified_at IS NOT NULL AND p.id IS NOT NULL
-     WHERE t.active AND t.slug=$1`, [slug]);
-  if (!tenant) throw new HttpError(404, 'Empresa não encontrada.');
-  res.json({ slug:tenant.slug, displayName:tenant.displayName, host:tenant.host,
-    localLogin: !tenant.host && tenant.id === vitazzaTenantId });
-})));
+apiRouter.get('/public/tenants/:slug/access', route(async (req, res) => {
+  const isVitazzaRequest = tenantId() === vitazzaTenantId;
+  return withoutTenant(async () => {
+    const slug = String(req.params.slug).toLowerCase().trim();
+    const tenant = await one<{id:string; slug:string; displayName:string; host:string|null}>(
+      `SELECT t.id,t.slug,t.display_name AS "displayName",coalesce(c.host,s.host) AS host
+       FROM tenants t LEFT JOIN tenant_domains s ON s.tenant_id=t.id AND s.kind='SUBDOMAIN'
+         AND s.verified_at IS NOT NULL AND s.host <> ALL($2::text[])
+       LEFT JOIN tenant_subscriptions sub ON sub.tenant_id=t.id AND sub.status='ACTIVE'
+       LEFT JOIN plans p ON p.id=sub.plan_id AND p.active AND p.custom_domain
+       LEFT JOIN tenant_domains c ON c.tenant_id=t.id AND c.kind='CUSTOM'
+         AND c.verified_at IS NOT NULL AND p.id IS NOT NULL AND c.host <> ALL($2::text[])
+       WHERE t.active AND t.slug=$1`, [slug, platformHosts()]);
+    if (!tenant) throw new HttpError(404, 'Empresa não encontrada.');
+    const usePlatformLogin = !tenant.host && tenant.id === vitazzaTenantId;
+    const platformLoginUrl = usePlatformLogin && !isVitazzaRequest
+      ? new URL('/tenant-login', process.env.APP_URL || 'http://localhost:' + (process.env.PORT || '3000')).href
+      : null;
+    res.json({ slug:tenant.slug, displayName:tenant.displayName, host:tenant.host,
+      localLogin: usePlatformLogin && isVitazzaRequest, platformLoginUrl });
+  });
+}));
 apiRouter.post('/public/leads', route(async (req, res) => withoutTenant(async () => {
   const data = json(z.object({ name: trim(160), company: trim(160), whatsapp: trim(40), email,
     planSlug: z.string().trim().max(80).optional(), extraPackage:z.enum(['credits-3000','credits-10000']).optional(),
@@ -110,7 +121,7 @@ apiRouter.use((req, _res, next) => {
   if (/^\/deliveries(?:\/|$)/.test(pathname)) feature = 'orderManagement';
   if (/^\/(?:reports|audit-logs|workspace\/(?:analytics|monitor|funnels))(?:\/|$)/.test(pathname)) feature = 'advancedReports';
   if (/^\/(?:integrations\/whatsapp|campaign-dispatch|workspace\/(?:campaigns|templates|campaign-dispatch))(?:\/|$)/.test(pathname)) feature = 'whatsappMeta';
-  if (/^\/ai\/(config|simulate)(?:\/|$)/.test(pathname)) feature = 'geminiAI';
+  if (/^\/ai\/(config|simulate)(?:\/|$)/.test(pathname)) feature = 'openaiAI';
   if (!feature) return next();
   void requirePlanFeature(feature).then(() => next(), next);
 });
@@ -289,6 +300,14 @@ apiRouter.post('/workspace/:module', route(async (req, res) => {
   const table=moduleTables[moduleName as keyof typeof moduleTables]; if(table){ const data=json(z.object({name:trim(120),color:z.string().regex(/^#[0-9a-f]{6}$/i).optional(),content:z.string().max(8000).optional(),body:z.string().max(8000).optional(),language:z.string().max(20).optional(),category:z.string().max(40).optional(),triggerType:z.string().max(80).optional(),conditions:z.record(z.string(),z.unknown()).optional(),actions:z.record(z.string(),z.unknown()).optional()}),req); let row; if(moduleName==='wallets') row=await one('INSERT INTO contact_wallets(name) VALUES($1) RETURNING *',[data.name]); else if(moduleName==='tags') row=await one('INSERT INTO contact_tags(name,color) VALUES($1,$2) RETURNING *',[data.name,data.color||'#176548']); else if(moduleName==='replies') row=await one('INSERT INTO quick_replies(title,content) VALUES($1,$2) RETURNING *',[data.name,data.content||'']); else if(moduleName==='templates') row=await one('INSERT INTO whatsapp_templates(name,language,category,body) VALUES($1,$2,$3,$4) RETURNING *',[data.name,data.language||'pt_BR',data.category||'UTILITY',data.body||'']); else if(moduleName==='automations') row=await one('INSERT INTO automation_rules(name,trigger_type,conditions,actions) VALUES($1,$2,$3,$4) RETURNING *',[data.name,data.triggerType||'MANUAL',data.conditions||{},data.actions||{}]); await audit('WORKSPACE_RECORD_CREATED',moduleName.toUpperCase(),actor,row?.id); return res.status(201).json(row); }
   throw new HttpError(404,'Módulo não encontrado.');
 }));
+apiRouter.post('/workspace/contacts/import/preview', route(async (req,res) => {
+  await requireStaff(req,manager);
+  res.json(await previewContactImport(json(csvImportRows,req)));
+}));
+apiRouter.post('/workspace/contacts/import', route(async (req,res) => {
+  const actor=await requireStaff(req,manager);
+  res.json(await importContacts(actor,json(csvImportRows,req)));
+}));
 apiRouter.patch('/workspace/:module/:id', route(async (req,res)=>{
  const actor=await requireStaff(req,manager); const id=uuid.parse(req.params.id); const moduleName=req.params.module;
  if(moduleName==='contacts'){
@@ -425,9 +444,9 @@ apiRouter.use((req, res, next) => {
 });
 
 apiRouter.get('/health', route(async (_req, res) => {
-  const config = await getAIConfig();
+  const config = await effectiveAIConfig();
   res.json({ status: 'healthy', database: 'connected', aiModel: config.model,
-    aiStatus: !config.enabled || !(await getPlan())?.geminiAI ? 'DISABLED' : process.env.GEMINI_API_KEY ? 'CONFIGURED' : 'MISSING_KEY',
+    aiStatus: !config.enabled || !(await getPlan())?.openaiAI ? 'DISABLED' : process.env.OPENAI_API_KEY ? 'CONFIGURED' : 'MISSING_KEY',
     timestamp: new Date().toISOString() });
 }));
 apiRouter.post('/auth/login', limited(15, 60_000), route(async (req, res) => {
@@ -781,7 +800,31 @@ const productInput = z.object({ sku: trim(100).transform(value => value.toUpperC
   capacity: optional(50), dimensions: optional(100), material: trim(100), packagingUnit: optional(100), officialSourceUrl: sourceUrl,
   imageUrl: productImageUrl,
   validationStatus: z.enum(['VERIFIED_OFFICIAL','PENDING_VALIDATION','CUSTOM']).default('PENDING_VALIDATION'),
-  availability: optional(255), sustainability: optional(2000), isActive: z.boolean().default(true) });
+  availability: optional(255), sustainability: optional(2000),
+  isActive: z.preprocess(value => {
+    if (value === '' || value === null) return undefined;
+    if (typeof value !== 'string') return value;
+    const normalized=value.trim().toLowerCase();
+    if (['true','1','sim','yes'].includes(normalized)) return true;
+    if (['false','0','não','nao','no'].includes(normalized)) return false;
+    return value;
+  }, z.boolean().default(true)) });
+const productImportInput = productInput.extend({
+  imageUrl: z.preprocess(value => typeof value === 'string' ? value.trim() || undefined : value,
+    z.url({ protocol: /^https?$/ }).max(2048).refine(value => {
+      const url = URL.parse(value);
+      return url !== null && !url.username && !url.password;
+    }, 'Informe uma URL de foto sem credenciais.').optional()),
+  validationStatus: z.enum(['VERIFIED_OFFICIAL','PENDING_VALIDATION','CUSTOM']).optional(),
+  isActive: z.preprocess(value => {
+    if (value === '' || value === null) return undefined;
+    if (typeof value !== 'string') return value;
+    const normalized=value.trim().toLowerCase();
+    if (['true','1','sim','yes'].includes(normalized)) return true;
+    if (['false','0','não','nao','no'].includes(normalized)) return false;
+    return value;
+  }, z.boolean().optional()),
+});
 apiRouter.get('/products', route(async (req, res) => {
   await requireStaff(req);
   const { category, search } = z.object({ category: optional(100), search: optional(255) }).parse(req.query);
@@ -797,6 +840,35 @@ apiRouter.post('/products', route(async (req, res) => {
   const actor = await requireStaff(req, manager);
   res.status(201).json(await catalog.saveProduct(actor, json(productInput, req)));
 }));
+apiRouter.post('/products/import/preview', route(async (req,res) => {
+  await requireStaff(req,manager);
+  const records=json(csvImportRows,req);
+  const seen=new Set<string>();
+  const preview=[];
+  for(let index=0;index<records.length;index++){
+    const parsed=productImportInput.safeParse(records[index]);
+    if(!parsed.success){
+      preview.push({status:'ERROR',message:parsed.error.issues.map(issue=>issue.message).join(' ')});
+      continue;
+    }
+    const sku=parsed.data.sku.toUpperCase();
+    if(seen.has(sku)){
+      preview.push({status:'SKIP',message:`SKU repetido na linha ${records.findIndex((record,position)=>position<index&&String(record.sku??'').trim().toUpperCase()===sku)+2}; a primeira ocorrência será mantida.`});
+      continue;
+    }
+    seen.add(sku);
+    const existing=await catalog.getProduct(sku);
+    preview.push(existing
+      ? {status:'UPDATE',message:`Atualizará o produto existente “${existing.name}”.`}
+      : {status:'CREATE',message:'Novo produto.'});
+  }
+  res.json(preview);
+}));
+apiRouter.post('/products/import', route(async (req,res) => {
+  const actor=await requireStaff(req,manager);
+  const products=json(z.array(productImportInput).min(1).max(500),req);
+  res.json(await catalog.importProducts(actor,products));
+}));
 apiRouter.put('/products/:id', route(async (req, res) => {
   const actor = await requireStaff(req, manager);
   res.json(await catalog.saveProduct(actor, json(productInput, req), uuid.parse(req.params.id)));
@@ -810,7 +882,7 @@ const time = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 const timezone = trim(100).refine(value => {
   try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; } catch { return false; }
 }, 'Fuso horário inválido.');
-const aiInput = z.object({ model: z.string().regex(/^gemini-[a-z0-9.-]+$/i).max(100), temperature: z.number().min(0).max(2),
+const aiInput = z.object({ model: z.enum(['gpt-5-nano','gpt-5-mini']), modelMode: z.enum(['PLAN','CUSTOM']),
   systemInstruction: trim(20_000), toneOfVoice: trim(500), confidenceThreshold: z.number().min(0).max(1),
   autoHandoffOnLowConfidence: z.boolean(), enabled: z.boolean(),
   businessHours: z.object({ timezone, days: z.array(z.int().min(0).max(6)).max(7), start: time, end: time })
@@ -819,7 +891,7 @@ const aiInput = z.object({ model: z.string().regex(/^gemini-[a-z0-9.-]+$/i).max(
 });
 apiRouter.get('/ai/config', route(async (req, res) => {
   await requireStaff(req, manager);
-  res.json(await getAIConfig());
+  res.json(await effectiveAIConfig());
 }));
 apiRouter.put('/ai/config', route(async (req, res) => {
   const actor = await requireStaff(req, manager);
@@ -827,14 +899,14 @@ apiRouter.put('/ai/config', route(async (req, res) => {
   res.json(await transaction(async () => {
     await query('UPDATE ai_config SET settings=$1, updated_at=now()', [config]);
     await audit('AI_CONFIG_UPDATED', 'AI_CONFIG', actor, 'default', { model: config.model, enabled: config.enabled });
-    return getAIConfig();
+    return effectiveAIConfig();
   }));
 }));
 apiRouter.post('/ai/simulate', route(async (req, res) => {
   const actor = await requireStaff(req, manager);
   const data = json(z.object({ message: messageText }), req);
   const tenantId = await staffTenantId(actor.id);
-  const {tokensUsed: _usage,...reply} = await geminiService.generateReply(data.message, [], { tenantId, requestId: randomUUID() });
+  const {tokensUsed: _usage,...reply} = await openaiService.generateReply(data.message, [], { tenantId, requestId: randomUUID() });
   res.json(reply);
 }));
 async function staffTenantId(userId: string) {

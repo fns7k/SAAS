@@ -1,6 +1,6 @@
 import { HttpError, digest } from './auth.js';
 import { audit, getAIConfig, one, query, rows, transaction } from './db.js';
-import { geminiService, withinBusinessHours } from './gemini.js';
+import { openaiService, withinBusinessHours } from './openai.js';
 import { AICreditsExhausted } from './ai-credits.js';
 import { handoffEngine, type Handoff } from './handoff.js';
 import { sendWhatsApp } from './integrations.js';
@@ -257,14 +257,14 @@ export async function receiveCustomer(id: string, content: string, externalId?: 
     : automation ? { reason:'AUTOMATION_RULE' as const, department:automation.department, priority:'NORMAL' as const, automationName:automation.name }
       : !configured ? standardHandoff : { reason:'OUT_OF_SCOPE' as const, department:configured.name, priority:'NORMAL' as const };
   const available = withinBusinessHours(config);
-  let reply: Awaited<ReturnType<typeof geminiService.generateReply>> | undefined;
+  let reply: Awaited<ReturnType<typeof openaiService.generateReply>> | undefined;
   let exhausted: AICreditsExhausted | undefined;
-  if (!deterministic && config.enabled && (await getPlan())?.geminiAI) {
+  if (!deterministic && config.enabled && (await getPlan())?.openaiAI) {
     try {
       const caseId = conversationId(id);
       const caseTenant = await one<{ tenant_id: string }>('SELECT tenant_id FROM conversations WHERE id=$1', [caseId]);
       if (!caseTenant) throw new HttpError(404, 'Conversa não encontrada.');
-      reply = await geminiService.generateReply(content, await getMessages(id, false),
+      reply = await openaiService.generateReply(content, await getMessages(id, false),
         { tenantId: caseTenant.tenant_id, requestId: message.id, conversationId: caseId }, config);
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;

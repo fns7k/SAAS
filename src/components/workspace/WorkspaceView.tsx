@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Conversation, Department } from '../../types';
+import { CsvImportPanel } from '../imports/CsvImportPanel';
 
 const webhookEvents = [
   'CONVERSATION_CREATED','CONVERSATION_HANDOFF_TRIGGERED','CONVERSATION_STATUS_CHANGED',
@@ -27,6 +28,15 @@ const modules = [
   { id: 'api-keys', title: 'Chaves de API', fields: [] },
   { id: 'agents', title: 'Galeria de agentes', fields: [] },
 ] as const;
+
+const contactImportFields = [
+  { key: 'name', label: 'Nome', required: true, aliases: ['nome do lead', 'nome completo', 'lead', 'contato'] },
+  { key: 'email', label: 'E-mail', aliases: ['e-mail', 'email do lead'] },
+  { key: 'phone', label: 'Telefone', aliases: ['celular', 'whatsapp', 'telefone celular', 'phone number'] },
+  { key: 'companyName', label: 'Empresa', aliases: ['nome da empresa', 'company', 'company name'] },
+  { key: 'documentCpfCnpj', label: 'CPF/CNPJ', aliases: ['cpf', 'cnpj', 'documento', 'document'] },
+  { key: 'isBusiness', label: 'Pessoa jurídica', aliases: ['tipo de pessoa', 'pessoa juridica', 'is business'] },
+];
 
 type Row = Record<string, unknown> & { id?: string };
 type Lookups = {
@@ -62,7 +72,7 @@ function format(value: unknown) {
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
-export function WorkspaceView({ moduleId }: { moduleId: string }) {
+export function WorkspaceView({ moduleId, canManage = false }: { moduleId: string; canManage?: boolean }) {
   const module = modules.find(item => item.id === moduleId) ?? modules[0];
   const [rows, setRows] = useState<Row[]>([]);
   const [lookups, setLookups] = useState<Lookups>(emptyLookups);
@@ -71,6 +81,7 @@ export function WorkspaceView({ moduleId }: { moduleId: string }) {
   const [createdToken, setCreatedToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Row>();
+  const [importOpen, setImportOpen] = useState(false);
 
   async function load() {
     const records = await request<Row[]>(`/api/v1/workspace/${module.id}`);
@@ -104,7 +115,7 @@ export function WorkspaceView({ moduleId }: { moduleId: string }) {
 
   useEffect(() => {
     let active = true;
-    setError(''); setNotice(''); setCreatedToken(''); setEditing(undefined);
+    setError(''); setNotice(''); setCreatedToken(''); setEditing(undefined); setImportOpen(false);
     void load().catch(failure => {
       if (active) setError(failure instanceof Error ? failure.message : 'Falha ao carregar os registros.');
     });
@@ -237,6 +248,18 @@ export function WorkspaceView({ moduleId }: { moduleId: string }) {
       </label>
       <button type="button" className="mt-2 text-sm font-semibold text-[#176548] underline" onClick={() => void navigator.clipboard.writeText(createdToken).then(() => setNotice('Token copiado.')).catch(() => setError('Não foi possível copiar o token.'))}>Copiar token</button>
     </div>}
+    {module.id === 'contacts' && canManage && <>
+      <button type="button" className={button} aria-expanded={importOpen} onClick={() => setImportOpen(value => !value)}>
+        {importOpen ? 'Fechar importação' : 'Importar contatos por CSV'}
+      </button>
+      {importOpen && <CsvImportPanel title="Importar contatos (RD Station ou CSV)" fields={contactImportFields}
+        onPreview={records => request('/api/v1/workspace/contacts/import/preview','POST',records)}
+        onImport={async records => {
+          const result = await request<{created:number;updated:number;skipped:number}>('/api/v1/workspace/contacts/import','POST',records);
+          void load().catch(failure => setError(failure instanceof Error ? failure.message : 'Importação concluída, mas a lista não foi atualizada.'));
+          return result;
+        }} />}
+    </>}
 
     {module.id === 'calls' && <form onSubmit={create} className={classes}>
       <label className="text-xs font-semibold text-[#5d7065]">Telefone<input name="phone" type="tel" inputMode="tel" pattern="\\+?[0-9]{8,20}" placeholder="+5511999999999" className={input} required /></label>
