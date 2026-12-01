@@ -115,6 +115,10 @@ async function run() {
     const admin = (await call<User>('/auth/me',200,staff)).data;
     assert.equal(admin.id,logged.data.user.id);
     assert.equal('password_hash' in admin,false);
+    const publicPlans=(await call<Array<{slug:string;monthlyPriceCents:number;setupFeeCents:number|null;monthlyAICredits:number}>>('/public/plans',200)).data;
+    assert.deepEqual(publicPlans.map(plan=>[plan.slug,plan.monthlyPriceCents,plan.setupFeeCents,plan.monthlyAICredits]),[
+      ['essencial',9900,14900,3000],['profissional',24900,29900,10000],['enterprise',69900,null,50000],
+    ]);
     const channelStatus=(await call<{channel:string;active:number;total:number}[]>('/channel-status',200,staff)).data;
     assert.deepEqual(channelStatus.map(item=>item.channel),['WHATSAPP','MESSENGER','INSTAGRAM','TELEGRAM','EMAIL','WIDGET']);
     const account=(await call<{name:string;id:string}>('/account',200,staff)).data;assert.ok(account.name&&account.id);
@@ -134,14 +138,22 @@ async function run() {
     const agentLogin = await call('/auth/login',200,{ body: { email: agent.email, password: 'teste-agente-2026' } });
     const agentCookie = agentLogin.response.headers.get('set-cookie')?.split(';')[0];
     assert.ok(agentCookie);
+    await call('/workspace/contacts',201,{...staff,body:{name:'Contato sem e-mail'}});
     const workspaceContact = (await call<{id:string;name:string}>('/workspace/contacts',201,{...staff,body:{name:'Contato workspace',email:'workspace@example.test',phone:'5511999991111'}})).data;
     const workspaceWallet = (await call<{id:string}>('/workspace/wallets',201,{...staff,body:{name:'Carteira workspace'}})).data;
     const workspaceTag = (await call<{id:string}>('/workspace/tags',201,{...staff,body:{name:'VIP workspace',color:'#176548'}})).data;
     await call('/workspace/contacts/'+workspaceContact.id+'/relations',200,{...staff,body:{walletId:workspaceWallet.id,tagId:workspaceTag.id}});
+    const secondWallet = (await call<{id:string}>('/workspace/wallets',201,{...staff,body:{name:'Carteira substituta'}})).data;
+    await call('/workspace/contacts/'+workspaceContact.id+'/relations',200,{...staff,body:{walletIds:[secondWallet.id],tagIds:[]}});
     const workspaceContacts=(await call<Record<string,unknown>[]>('/workspace/contacts',200,staff)).data;
-    assert.ok(workspaceContacts.some(item=>item.id===workspaceContact.id && Array.isArray(item.wallets) && Array.isArray(item.tags)));
+    const linkedContact=workspaceContacts.find(item=>item.id===workspaceContact.id);
+    assert.ok(linkedContact && Array.isArray(linkedContact.wallets) && Array.isArray(linkedContact.tags));
+    assert.deepEqual((linkedContact.wallets as Array<{id:string}>).map(item=>item.id),[secondWallet.id]);
+    assert.deepEqual(linkedContact.tags,[]);
     await call('/workspace/contacts/'+workspaceContact.id,200,{...staff,method:'PATCH',body:{name:'Contato bloqueado',blocked:true}});
-    assert.ok((await call<Record<string,unknown>[]>('/workspace/contacts',200,staff)).data.some(item=>item.id===workspaceContact.id && item.blockedAt));
+    const updatedContact=(await call<Record<string,unknown>[]>('/workspace/contacts',200,staff)).data.find(item=>item.id===workspaceContact.id);
+    assert.ok(updatedContact?.blockedAt);
+    assert.equal(updatedContact?.email,'workspace@example.test');
     const quickReply=(await call<{id:string}>('/workspace/replies',201,{...staff,body:{name:'Saudação teste',content:'Olá {{nome}}'}})).data;
     assert.ok((await call<Record<string,unknown>[]>('/workspace/replies',200,staff)).data.some(item=>item.id===quickReply.id));
     const workspaceTemplate=(await call<{id:string;provider_status:string}>('/workspace/templates',201,{...staff,body:{name:'template teste',body:'Olá {{nome}}'}})).data;
@@ -353,6 +365,23 @@ async function run() {
     const grantBody = { credits: 2, reference: 'pedido-teste' };
     await call(grantPath,403,{ ...staff, body: grantBody });
     await query('INSERT INTO platform_administrators(user_id) VALUES ($1)', [admin.id]);
+    const commercialLead=(await call<{id:string}>('/public/leads',201,{body:{
+      name:'Demonstração teste',company:'Empresa teste',whatsapp:'+5511999999999',email:'lead@example.test',
+      planSlug:'essencial',message:'Interesse em demonstração',
+    }})).data;
+    await call('/master/commercial-leads/'+commercialLead.id,200,{...staff,method:'PATCH',body:{status:'CONTACTED'}});
+    assert.ok((await call<Array<{id:string;status:string}>>('/master/commercial-leads',200,staff))
+      .data.some(lead=>lead.id===commercialLead.id&&lead.status==='CONTACTED'));
+    const packageLead=(await call<{id:string}>('/public/leads',201,{body:{
+      name:'Recarga teste',company:'Empresa teste',whatsapp:'+5511999999999',email:'recarga@example.test',
+      extraPackage:'credits-3000',message:'Solicitação de recarga',
+    }})).data;
+    await call('/public/leads',400,{body:{
+      name:'Lead inválido',company:'Empresa teste',whatsapp:'+5511999999999',email:'invalido@example.test',
+      planSlug:'essencial',extraPackage:'credits-3000',
+    }});
+    assert.ok((await call<Array<{id:string;extraPackage:string}>>('/master/commercial-leads',200,staff))
+      .data.some(lead=>lead.id===packageLead.id&&lead.extraPackage==='credits-3000'));
     const tenantAdmin = {name:'Admin próprio',role:'ADMIN',department:'Atendimento Geral',
       email:'tenant-admin@example.test',password:'senha-teste-admin-2026'};
     await call('/auth/users',201,{...staff,body:tenantAdmin});
@@ -397,10 +426,26 @@ async function run() {
     const fallbackCase = (await call<{ conversation: WidgetCase; messages: { content: string }[] }>(fallbackPath,200,publicWidget)).data;
     assert.equal(fallbackCase.conversation.status, 'WAITING_FOR_HUMAN');
     assert.ok(fallbackCase.messages.some(message => message.content === fallback));
+    await call('/ai/credits/package-requests',201,{...staff,cookieOverride:tenantAdminCookie,
+      body:{packageCode:'credits-3000'}});
+    await call('/ai/credits/package-requests',400,{...staff,cookieOverride:tenantAdminCookie,
+      body:{packageCode:'unlisted-package'}});
+    const creditHistory=(await call<{grants:Array<{credits:number}>;requests:Array<{id:string;status:string}>}>(
+      '/ai/credits/history',200,{...staff,cookieOverride:tenantAdminCookie})).data;
+    assert.equal(creditHistory.requests.length,1);
+    assert.equal(creditHistory.requests[0].status,'REQUESTED');
+    const packageQueue=(await call<Array<{id:string;tenantSlug:string}>>('/master/ai-credit-package-requests',200,staff)).data;
+    assert.equal(packageQueue.find(request=>request.id===creditHistory.requests[0].id)?.tenantSlug,'vitazza');
+    const activated=(await call<{status:string}>('/master/ai-credit-package-requests/'+creditHistory.requests[0].id,200,
+      {...staff,method:'PATCH',body:{action:'ACTIVATE'}})).data;
+    assert.equal(activated.status,'ACTIVATED');
+    assert.equal((await call<{extraRemaining:number}>('/ai/credits',200,{...staff,cookieOverride:tenantAdminCookie})).data.extraRemaining,3000);
+    await call('/master/ai-credit-package-requests/'+creditHistory.requests[0].id,409,
+      {...staff,method:'PATCH',body:{action:'ACTIVATE'}});
     console.log('✓ Franquia mensal, pacote idempotente, saldo concorrente e fallback humano sem chamada ao Gemini');
 
     const planData = {
-      slug:'essencial-teste', name:'Essencial teste', monthlyPriceCents:9900, monthlyAICredits:12, active:true,
+      slug:'essencial-teste', name:'Essencial teste', monthlyPriceCents:9900, setupFeeCents:null, monthlyAICredits:12, active:true,
       maxAgents:1, maxDepartments:2, maxRagDocuments:1, siteChat:true, geminiAI:false, whatsappMeta:false,
       orderManagement:false, advancedReports:false, customDomain:false, internalDepartments:false,
     };
@@ -493,6 +538,8 @@ async function run() {
       body:{...staffBody,password:undefined,name:'Atendente atualizado',active:true} });
     const {admin:_initialAdmin,...tenantUpdate} = newTenant;
     await call('/master/tenants/'+second.id,200,{ ...staff,method:'PUT',body:{...tenantUpdate,name:branding.name,planId:proPlan.id,customDomain:'chat.oficina.test'} });
+    assert.deepEqual((await call<{grants:unknown[];requests:unknown[]}>('/ai/credits/history',200,otherStaff)).data,
+      {grants:[],requests:[]});
     await call('/company/domains/custom',400,{...otherStaff,method:'PUT',body:{host:'reservado.localhost'}});
     await call('/company/domains/custom',200,{...otherStaff,method:'PUT',body:{host:'chat.oficina.test'}});
     await call('/branding',404,{host:'chat.oficina.test'});

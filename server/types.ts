@@ -26,6 +26,7 @@ export type HandoffReasonType =
   | 'SENSITIVE_DATA'
   | 'UNRESOLVED_DISPUTE'
   | 'OUT_OF_SCOPE'
+  | 'AUTOMATION_RULE'
   | 'AI_UNAVAILABLE'
   | 'AI_CREDITS_EXHAUSTED';
 

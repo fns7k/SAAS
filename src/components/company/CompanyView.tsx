@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Building2, CalendarDays, CircleAlert, CircleCheck, Clock3, Globe2, Layers3, MapPin, MessageSquareText, Save, Settings2 } from 'lucide-react';
 import { api, type PlanAccess } from '../../api/client';
 import { IdentitySettings, PermissionsSettings } from './IdentitySettings';
-import type { CompanySettings, Department, Holiday, Unit } from '../../types';
+import type { CompanySettings, Department, Disposition, Holiday, Unit } from '../../types';
 
 const card = 'min-w-0 rounded-2xl border border-[#e0e7e0] bg-white';
 const input = 'mt-1.5 min-h-11 w-full rounded-[10px] border border-[#dce5dd] bg-white px-3 py-2 text-sm font-medium text-[#152720] disabled:border-[#e8ede6] disabled:bg-[#f8f9f6] disabled:text-[#5d7065]';
@@ -11,7 +11,7 @@ const muted = 'text-sm text-[#5d7065]';
 const days = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-type CompanyData = { company: CompanySettings; departments: Department[]; holidays: Holiday[]; units: Unit[] };
+type CompanyData = { company: CompanySettings; departments: Department[]; holidays: Holiday[]; dispositions: Disposition[]; units: Unit[] };
 
 function CardHeading({ icon: Icon, title, description }: { icon: typeof Building2; title: string; description?: string }) {
   return <div className="flex items-center gap-3">
@@ -51,8 +51,8 @@ export function CompanyView({ canEdit = true, administrator = false, plan }: { c
   useEffect(() => {
     let live = true;
     setError('');
-    Promise.all([api.getCompany(), api.getDepartments(), api.getHolidays(), api.getUnits()])
-      .then(([company, departments, holidays, units]) => { if (live) setData({ company, departments, holidays, units }); })
+    Promise.all([api.getCompany(), api.getDepartments(), api.getHolidays(), api.getDispositions(), api.getUnits()])
+      .then(([company, departments, holidays, dispositions, units]) => { if (live) setData({ company, departments, holidays, dispositions, units }); })
       .catch(err => { if (live) setError(err instanceof Error ? err.message : String(err)); });
     return () => { live = false; };
   }, [attempt]);
@@ -86,6 +86,7 @@ export function CompanyView({ canEdit = true, administrator = false, plan }: { c
           maxActivePerOperator: Number(fields.get('maxActivePerOperator')),
           sequentialDistribution: fields.has('sequentialDistribution'),
           showOperatorName: fields.has('showOperatorName'),
+          requireDisposition: fields.has('requireDisposition'),
         },
         messages, hours,
       });
@@ -96,6 +97,45 @@ export function CompanyView({ canEdit = true, administrator = false, plan }: { c
     } finally {
       setBusy(false);
     }
+  }
+
+  async function saveHoliday(event: FormEvent<HTMLFormElement>, editing?: Holiday) {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      setBusy(true); setError(''); setNotice('');
+      try {
+        await api.saveHoliday({ id:editing?.id, name:String(form.get('name') ?? '').trim(),
+          date:String(form.get('date') ?? ''), recurring:form.has('recurring'), active:form.has('active') });
+        setNotice('Feriado salvo.'); setAttempt(value => value + 1);
+      } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+      finally { setBusy(false); }
+    }
+
+  async function removeHoliday(holiday: Holiday) {
+      if (!window.confirm(`Excluir o feriado “${holiday.name}”?`)) return;
+      setBusy(true); setError(''); setNotice('');
+      try { await api.deleteHoliday(holiday.id); setNotice('Feriado excluído.'); setAttempt(value => value + 1); }
+      catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+      finally { setBusy(false); }
+    }
+
+  async function saveDisposition(event: FormEvent<HTMLFormElement>, editing?: Disposition) {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      setBusy(true); setError(''); setNotice('');
+      try {
+        await api.saveDisposition({ id:editing?.id, name:String(form.get('name') ?? '').trim(), active:form.has('active') });
+        setNotice('Tabulação salva.'); setAttempt(value => value + 1);
+      } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+      finally { setBusy(false); }
+    }
+
+  async function removeDisposition(disposition: Disposition) {
+      if (!window.confirm(`Excluir a tabulação “${disposition.name}”?`)) return;
+      setBusy(true); setError(''); setNotice('');
+      try { await api.deleteDisposition(disposition.id); setNotice('Tabulação excluída.'); setAttempt(value => value + 1); }
+      catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+      finally { setBusy(false); }
   }
 
   if (!data) {
@@ -115,7 +155,7 @@ export function CompanyView({ canEdit = true, administrator = false, plan }: { c
     </div>;
   }
 
-  const { company, departments, holidays, units } = data;
+  const { company, departments, holidays, dispositions, units } = data;
   const location = [company.address.city, company.address.state].filter(Boolean).join(', ');
   const initials = company.displayName.trim().split(/\s+/).slice(0, 2).map(name => name[0]).join('');
   const displayHolidays = holidays.filter(holiday => holiday.active);
@@ -165,6 +205,7 @@ export function CompanyView({ canEdit = true, administrator = false, plan }: { c
             <div className="grid gap-2.5 sm:col-span-2 sm:grid-cols-2">
               <SwitchField name="sequentialDistribution" label="Distribuição sequencial" checked={Boolean(company.settings.sequentialDistribution)} />
               <SwitchField name="showOperatorName" label="Exibir nome do operador" checked={company.settings.showOperatorName !== false} />
+              <SwitchField name="requireDisposition" label="Exigir tabulação ao encerrar" checked={Boolean(company.settings.requireDisposition)} />
             </div>
           </Fields>
         </section>
@@ -222,10 +263,44 @@ export function CompanyView({ canEdit = true, administrator = false, plan }: { c
         </section>
         <section className={card + ' p-5'}>
           <CardHeading icon={CalendarDays} title="Feriados" />
-          {displayHolidays.length ? <details className="mt-3">
-            <summary className="cursor-pointer text-sm font-medium text-[#176548]">{displayHolidays.length} {displayHolidays.length === 1 ? 'feriado ativo' : 'feriados ativos'}</summary>
-            <ul className="mt-2 divide-y divide-[#edf1eb]">{displayHolidays.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><span className="text-[#152720]">{item.name}</span><span className="text-xs text-[#5d7065]">{dateFormat.format(new Date(item.date))}</span></li>)}</ul>
-          </details> : <p className={'mt-3 ' + muted}>Nenhum feriado ativo.</p>}
+          {displayHolidays.length ? <ul className="mt-3 divide-y divide-[#edf1eb]">{displayHolidays.map(item =>
+            <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+              <span className="text-[#152720]">{item.name} · {dateFormat.format(new Date(item.date))}{item.recurring ? ' · anual' : ''}</span>
+              {canEdit && <span className="flex gap-2 text-xs"><button type="button" className="text-[#176548] underline" onClick={event => {
+                const form = event.currentTarget.closest('section')?.querySelector<HTMLFormElement>('[data-holiday-form]');
+                if (!form) return;
+                (form.elements.namedItem('id') as HTMLInputElement).value = item.id;
+                (form.elements.namedItem('name') as HTMLInputElement).value = item.name;
+                (form.elements.namedItem('date') as HTMLInputElement).value = item.date.slice(0,10);
+                (form.elements.namedItem('recurring') as HTMLInputElement).checked = item.recurring;
+                (form.elements.namedItem('active') as HTMLInputElement).checked = item.active;
+              }}>Editar</button><button type="button" disabled={busy} className="text-red-700 underline" onClick={() => void removeHoliday(item)}>Excluir</button></span>}
+            </li>)}</ul> : <p className={'mt-3 ' + muted}>Nenhum feriado ativo.</p>}
+          {canEdit && <form data-holiday-form className="mt-3 grid gap-2" onSubmit={event => {
+            const id = String(new FormData(event.currentTarget).get('id') ?? '');
+            const holiday = holidays.find(item => item.id === id);
+            void saveHoliday(event,holiday);
+          }}>
+            <input name="id" type="hidden" />
+            <label className="text-xs font-medium text-[#5d7065]">Nome<input name="name" className={input} required maxLength={120} /></label>
+            <label className="text-xs font-medium text-[#5d7065]">Data<input name="date" type="date" className={input} required /></label>
+            <label className="flex items-center gap-2 text-xs"><input name="recurring" type="checkbox" /> Repetir todos os anos</label>
+            <label className="flex items-center gap-2 text-xs"><input name="active" type="checkbox" defaultChecked /> Ativo</label>
+            <button className={primary} disabled={busy}>Salvar feriado</button>
+          </form>}
+        </section>
+        <section className={card + ' p-5'}>
+          <CardHeading icon={Settings2} title="Tabulações de encerramento" />
+          {dispositions.length ? <ul className="mt-3 divide-y divide-[#edf1eb]">{dispositions.map(item =>
+            <li key={item.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+              <span className={item.active ? 'text-[#152720]' : 'text-[#8b978e]'}>{item.name}{item.active ? '' : ' · inativa'}</span>
+              {canEdit && <button type="button" disabled={busy} className="text-red-700 underline" onClick={() => void removeDisposition(item)}>Excluir</button>}
+            </li>)}</ul> : <p className={'mt-3 ' + muted}>Nenhuma tabulação cadastrada.</p>}
+          {canEdit && <form className="mt-3 grid gap-2" onSubmit={event => void saveDisposition(event)}>
+            <label className="text-xs font-medium text-[#5d7065]">Nova tabulação<input name="name" className={input} required maxLength={120} /></label>
+            <label className="flex items-center gap-2 text-xs"><input name="active" type="checkbox" defaultChecked /> Ativa</label>
+            <button className={primary} disabled={busy}>Adicionar tabulação</button>
+          </form>}
         </section>
       </aside>
     </div>

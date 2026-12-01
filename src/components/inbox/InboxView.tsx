@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRightLeft, BookOpen, ChevronRight, CircleCheck, Clock3, Inbox, Info, ListFilter, LockKeyhole, MessageCircle, MessagesSquare, PanelRight, Search, Send, Sparkles, StickyNote, UserRound } from 'lucide-react';
 import { api } from '../../api/client';
-import type { ChannelType, Conversation, ConversationStatus, HandoffReasonType, User } from '../../types';
+import type { ChannelType, Conversation, ConversationStatus, Disposition, HandoffReasonType, User } from '../../types';
 import './inbox.css';
 
 const statuses: Record<ConversationStatus, string> = {
@@ -17,7 +17,7 @@ const handoffReasons: Record<HandoffReasonType, string> = {
   EXPLICIT_REQUEST: 'Solicitação do cliente', LOW_CONFIDENCE: 'Baixa confiança da IA',
   COMPLAINT_OR_DAMAGE: 'Reclamação ou avaria', WHOLESALE_NEGOTIATION: 'Negociação de atacado',
   SENSITIVE_DATA: 'Dados sensíveis', UNRESOLVED_DISPUTE: 'Pendência sem resolução',
-  OUT_OF_SCOPE: 'Fora do escopo da IA', AI_UNAVAILABLE: 'IA indisponível', AI_CREDITS_EXHAUSTED: 'Créditos de IA esgotados',
+  OUT_OF_SCOPE: 'Fora do escopo da IA', AUTOMATION_RULE: 'Regra de automação', AI_UNAVAILABLE: 'IA indisponível', AI_CREDITS_EXHAUSTED: 'Créditos de IA esgotados',
 };
 const filters = [['ALL', 'Todas'], ['WAITING_FOR_HUMAN', 'Na fila'], ['OPEN', 'Em aberto'], ['BOT_ACTIVE', 'IA'], ['DONE', 'Resolvidas']] as const;
 const panes = [['queue', 'Fila', Inbox], ['chat', 'Conversa', MessageCircle], ['case', 'Detalhes', PanelRight]] as const;
@@ -61,6 +61,9 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
   const [search, setSearch] = useState('');
   const [sector, setSector] = useState('');
   const [sectors,setSectors] = useState<string[]>([]);
+  const [dispositions,setDispositions] = useState<Disposition[]>([]);
+  const [closingStatus,setClosingStatus] = useState<ConversationStatus|null>(null);
+  const [dispositionId,setDispositionId] = useState('');
   const [selected, setSelected] = useState('');
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof api.getConversation>>>();
   const [tab, setTab] = useState<'case'|'notes'>('case');
@@ -77,6 +80,7 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
 
   useEffect(() => {
     api.getDepartments().then(departments => setSectors(departments.map(item => item.name))).catch(() => {});
+    api.getDispositions().then(setDispositions).catch(error => setActionError(error instanceof Error ? error.message : 'Não foi possível carregar as tabulações.'));
   },[]);
 
   useEffect(() => {
@@ -168,6 +172,7 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
     setSelected(id);
     setTab('case');
     setActionError('');
+    setClosingStatus(null);
     setPane('chat');
   }
 
@@ -250,11 +255,25 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
               </div>
             </div>
             {canManage && <div className="vit-inbox-actions" aria-label="Ações da conversa">
-              {ongoing && c.assignedUserId !== currentUser.id && <button type="button" className="vit-inbox-button" disabled={busy} onClick={() => void run(() => api.takeControl(c.id))}><UserRound size={15} /> Assumir Agora</button>}
-              {human && <button type="button" className="vit-inbox-secondary" disabled={busy} onClick={() => void run(() => api.returnToBot(c.id))}><Sparkles size={14} /> Devolver à IA</button>}
-              {ongoing && <button type="button" className="vit-inbox-secondary" disabled={busy} onClick={() => void run(() => api.updateStatus(c.id, 'RESOLVED'))}><CircleCheck size={14} /> Resolver</button>}
-              {c.status === 'RESOLVED' && <button type="button" className="vit-inbox-secondary" disabled={busy} onClick={() => void run(() => api.updateStatus(c.id, 'CLOSED'))}>Encerrar</button>}
-              {!ongoing && <button type="button" className="vit-inbox-secondary" disabled={busy} onClick={() => void run(() => api.returnToBot(c.id))}><Sparkles size={14} /> Reabrir com IA</button>}
+              {closingStatus ? <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
+                event.preventDefault();
+                void run(() => api.updateStatus(c.id,closingStatus,dispositionId || undefined));
+                setClosingStatus(null);
+              }}>
+                <label className="sr-only" htmlFor="conversation-disposition">Tabulação</label>
+                <select id="conversation-disposition" className="vit-inbox-field" value={dispositionId} onChange={event => setDispositionId(event.target.value)}>
+                  <option value="">Sem tabulação</option>
+                  {dispositions.filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+                <button className="vit-inbox-button" disabled={busy}>Confirmar encerramento</button>
+                <button type="button" className="vit-inbox-secondary" disabled={busy} onClick={() => setClosingStatus(null)}>Cancelar</button>
+              </form> : <>
+                {ongoing && c.assignedUserId !== currentUser.id && <button type="button" className="vit-inbox-button" disabled={busy} onClick={() => void run(() => api.takeControl(c.id))}><UserRound size={15} /> Assumir Agora</button>}
+                {human && <button type="button" className="vit-inbox-secondary" disabled={busy} onClick={() => void run(() => api.returnToBot(c.id))}><Sparkles size={14} /> Devolver à IA</button>}
+                {ongoing && <button type="button" className="vit-inbox-secondary" disabled={busy} onClick={() => { setDispositionId(c.dispositionId ?? ''); setClosingStatus('RESOLVED'); }}><CircleCheck size={14} /> Resolver</button>}
+                {c.status === 'RESOLVED' && <button type="button" className="vit-inbox-secondary" disabled={busy} onClick={() => { setDispositionId(c.dispositionId ?? ''); setClosingStatus('CLOSED'); }}>Encerrar</button>}
+                {!ongoing && <button type="button" className="vit-inbox-secondary" disabled={busy} onClick={() => void run(() => api.returnToBot(c.id))}><Sparkles size={14} /> Reabrir com IA</button>}
+              </>}
             </div>}
           </header>
           <div ref={transcript} role="log" aria-label="Histórico da conversa" className="vit-inbox-scroll vit-inbox-transcript" tabIndex={0}>

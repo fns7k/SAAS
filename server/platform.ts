@@ -10,7 +10,7 @@ export const customDomainInput = z.object({ host:host.nullable() });
 const text = (max: number) => z.string().trim().min(1).max(max);
 const integer = z.int().min(0).max(2_147_483_647);
 export const planInput = z.object({
-  slug, name: text(120), monthlyPriceCents: integer, monthlyAICredits: integer, active: z.boolean(),
+  slug, name: text(120), monthlyPriceCents: integer, setupFeeCents: integer.nullable(), monthlyAICredits: integer, active: z.boolean(),
   maxAgents: integer.nullable(), maxDepartments: integer.nullable(), maxRagDocuments: integer.nullable(),
   siteChat: z.boolean(), geminiAI: z.boolean(), whatsappMeta: z.boolean(), orderManagement: z.boolean(),
   advancedReports: z.boolean(), customDomain: z.boolean(), internalDepartments: z.boolean(),
@@ -24,7 +24,8 @@ export const tenantInput = z.object({
 type PlanInput = z.infer<typeof planInput>;
 type TenantInput = z.infer<typeof tenantInput>;
 const planColumns = {
-  slug: 'slug', name: 'name', monthlyPriceCents: 'monthly_price_cents', monthlyAICredits: 'monthly_ai_credits',
+  slug: 'slug', name: 'name', monthlyPriceCents: 'monthly_price_cents', setupFeeCents: 'setup_fee_cents',
+  monthlyAICredits: 'monthly_ai_credits',
   active: 'active', maxAgents: 'max_agents', maxDepartments: 'max_departments', maxRagDocuments: 'max_rag_documents', ...features,
 } satisfies Record<keyof PlanInput,string>;
 const planEntries = Object.entries(planColumns) as [keyof PlanInput, string][];

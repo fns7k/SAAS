@@ -130,10 +130,11 @@ export async function listMetaTemplates() {
   return (await response.json()) as {data:Array<{name:string;language:string;category:string;status:string;components:Array<{type:string;text?:string}>}>};
 }
 
-export async function sendWhatsAppTemplate(phone:string, name:string, language:string, contactName:string) {
+export async function sendWhatsAppTemplate(phone:string, name:string, language:string, parameters:string[]) {
   const meta=await metaSettings(), url=whatsappUrl(meta,'/messages'), token=meta.accessToken;
   if(!phone||!url||!token||!await channelEnabled('whatsapp'))throw new HttpError(503,'Envio WhatsApp indisponível.');
-  const response=await fetch(url,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'template',template:{name,language:{code:language},components:[{type:'body',parameters:[{type:'text',text:contactName}]}]}}),redirect:'error',signal:AbortSignal.timeout(10000)});
+  const components = parameters.length ? [{type:'body',parameters:parameters.map(text=>({type:'text',text}))}] : [];
+  const response=await fetch(url,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'template',template:{name,language:{code:language},...(components.length ? {components} : {})}}),redirect:'error',signal:AbortSignal.timeout(10000)});
   if(!response.ok){await response.body?.cancel();throw new HttpError(502,'A Meta não confirmou o template WhatsApp.');}
   await response.body?.cancel();
 }

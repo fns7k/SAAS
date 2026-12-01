@@ -8,24 +8,32 @@ import {
   Play,
   Zap,
 } from 'lucide-react';
-import { api, type AICreditBalance, type AIReply } from '../../api/client';
+import { api, type AICreditBalance, type AICreditHistory, type AICreditPackageRequest, type AIReply } from '../../api/client';
 import { AIConfiguration } from '../../types';
 import { ModuleState } from '../layout/ModuleState';
 
 const formatCreditNumber = new Intl.NumberFormat('pt-BR');
+const formatBRL = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+const nextCreditRenewal = (periodStart:string) => {
+  const current=new Date(periodStart);
+  return new Date(Date.UTC(current.getUTCFullYear(),current.getUTCMonth()+1,1));
+};
 
 function AICreditSettings({ refreshKey }: { refreshKey: number }) {
   const [balance, setBalance] = useState<AICreditBalance | null>(null);
+  const [history, setHistory] = useState<AICreditHistory | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [requestNotice, setRequestNotice] = useState('');
   const [saving, setSaving] = useState(false);
+  const [requestingPackage, setRequestingPackage] = useState<AICreditPackageRequest['packageCode'] | null>(null);
 
   useEffect(() => {
     let active = true;
     async function refresh() {
       try {
-        const next = await api.getAICredits();
-        if (active) { setBalance(next); setError(''); }
+        const [nextBalance,nextHistory] = await Promise.all([api.getAICredits(),api.getAICreditHistory()]);
+        if (active) { setBalance(nextBalance); setHistory(nextHistory); setError(''); }
       } catch (failure) {
         if (active) setError(failure instanceof Error ? failure.message : 'Não foi possível carregar os créditos.');
       }
@@ -34,6 +42,22 @@ function AICreditSettings({ refreshKey }: { refreshKey: number }) {
     const timer = window.setInterval(refresh, 30_000);
     return () => { active = false; window.clearInterval(timer); };
   }, [refreshKey]);
+
+  async function requestPackage(packageCode:AICreditPackageRequest['packageCode']) {
+    if(requestingPackage)return;
+    setRequestingPackage(packageCode);
+    setError('');
+    setRequestNotice('');
+    try {
+      await api.requestAICreditPackage(packageCode);
+      setRequestNotice('Solicitação registrada. A equipe Circle Desk entrará em contato para confirmar o pagamento e ativar os créditos.');
+      setHistory(await api.getAICreditHistory());
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Não foi possível solicitar o pacote.');
+    } finally {
+      setRequestingPackage(null);
+    }
+  }
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,18 +78,64 @@ function AICreditSettings({ refreshKey }: { refreshKey: number }) {
     <section className="vz-module-card space-y-3" aria-labelledby="ai-credits-heading">
       <h2 className="vz-module-title" id="ai-credits-heading">Créditos de Atendimento IA</h2>
       {error && <p role="alert" className="vz-feedback">{error}</p>}
+      {requestNotice && <p role="status" className="vz-feedback">{requestNotice}</p>}
       {!balance && !error && <p role="status">Carregando saldo…</p>}
       {balance && <>
-        <p>{formatCreditNumber.format(balance.monthlyUsed)} de {formatCreditNumber.format(balance.monthlyAllowance)} créditos mensais usados
-          {balance.monthlyAllowance > 0 && ` (${formatCreditNumber.format(Math.round(100 * balance.monthlyUsed / balance.monthlyAllowance))}%)`}
-        </p>
-        {balance.monthlyAllowance > 0 && <progress className="w-full" aria-label="Créditos mensais usados"
-          max={balance.monthlyAllowance} value={Math.min(balance.monthlyUsed, balance.monthlyAllowance)} />}
-        <p>{formatCreditNumber.format(balance.extraRemaining)} créditos extras disponíveis</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-lg border p-3">
+            <p className="font-semibold">Franquia mensal</p>
+            <p>{formatCreditNumber.format(balance.monthlyUsed)} de {formatCreditNumber.format(balance.monthlyAllowance)} créditos usados
+              {balance.monthlyAllowance > 0 && ` (${formatCreditNumber.format(Math.round(100 * balance.monthlyUsed / balance.monthlyAllowance))}%)`}
+            </p>
+            {balance.monthlyAllowance > 0 && <progress className="w-full" aria-label="Créditos mensais usados"
+              max={balance.monthlyAllowance} value={Math.min(balance.monthlyUsed, balance.monthlyAllowance)} />}
+            <p className="mt-1 text-sm">Renovação no dia 1º do mês, às 00:00 UTC
+              {balance.periodStart && <> (próxima: {new Intl.DateTimeFormat('pt-BR',{dateStyle:'long',timeZone:'UTC'})
+                .format(nextCreditRenewal(balance.periodStart))} UTC)</>}
+            </p>
+          </div>
+          <div className="rounded-lg border p-3">
+            <p className="font-semibold">Créditos extras, sem expiração</p>
+            <p>{formatCreditNumber.format(balance.extraRemaining)} disponíveis</p>
+            <p className="mt-1 text-sm">O saldo extra começa a ser consumido automaticamente quando a franquia mensal termina.</p>
+          </div>
+        </div>
+        <div className="rounded-lg border border-sky-200 bg-sky-50 p-3">
+          <h3 className="font-semibold">Solicitar créditos extras</h3>
+          <p className="mt-1 text-sm">Os pacotes não expiram. Após a confirmação do pagamento, a equipe ativa os créditos na sua empresa.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {([
+              {code:'credits-3000',credits:3000,priceCents:4900},
+              {code:'credits-10000',credits:10000,priceCents:12900},
+            ] as const).map(pack=><button key={pack.code} type="button" className="rounded-lg border bg-white px-3 py-2 text-sm"
+              disabled={requestingPackage!==null} onClick={()=>void requestPackage(pack.code)}>
+              {requestingPackage===pack.code?'Enviando solicitação…':
+                `Solicitar ${formatCreditNumber.format(pack.credits)} por ${formatBRL.format(pack.priceCents/100)}`}
+            </button>)}
+          </div>
+        </div>
         {balance.enabled && balance.estimatedConversations !== null && balance.available > 0 &&
           <p>Saldo estimado para {formatCreditNumber.format(balance.estimatedConversations)} atendimentos, com base no histórico.</p>}
         {balance.exhausted && <p role="status" className="vz-feedback">Créditos esgotados. Os novos casos que precisarem de IA seguem para a Central Humana.</p>}
         {!balance.enabled && <p>A IA está indisponível no plano atual.</p>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <h3 className="font-semibold">Histórico de créditos extras concedidos</h3>
+            {!history?.grants.length && <p className="text-sm text-slate-500">Nenhuma concessão registrada.</p>}
+            {history?.grants.map(grant=><p key={grant.id} className="text-sm">
+              +{formatCreditNumber.format(grant.credits)} · {grant.reference} · {new Date(grant.grantedAt).toLocaleString('pt-BR')}
+            </p>)}
+          </div>
+          <div>
+            <h3 className="font-semibold">Solicitações de pacotes</h3>
+            {!history?.requests.length && <p className="text-sm text-slate-500">Nenhuma solicitação registrada.</p>}
+            {history?.requests.map(request=><p key={request.id} className="text-sm">
+              {formatCreditNumber.format(request.credits)} créditos · {formatBRL.format(request.priceCents/100)} ·
+              {' '}{request.status==='REQUESTED'?'Aguardando contato':request.status==='ACTIVATED'?'Ativado':'Recusado'}
+              {' '}· {new Date(request.requestedAt).toLocaleDateString('pt-BR')}
+            </p>)}
+          </div>
+        </div>
         <form onSubmit={save} className="space-y-2">
           <label className="block" htmlFor="ai-credits-fallback">Mensagem ao encaminhar por falta de créditos</label>
           <textarea id="ai-credits-fallback" className="vz-form-field w-full p-2" rows={2}

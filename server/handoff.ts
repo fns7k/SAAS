@@ -13,6 +13,7 @@ export interface Handoff {
   reason: HandoffReasonType;
   department: string;
   priority: 'NORMAL' | 'HIGH';
+  automationName?: string;
 }
 
 export const handoffEngine = {

@@ -6,9 +6,12 @@ import { audit, getAIConfig, one, query, rows, tenantId, transaction, vitazzaTen
 import * as conversations from './conversations.js';
 import * as catalog from './catalog.js';
 import * as operations from './operations.js';
-import { channelEnabled, channels, listIntegrations, testConnection, verifyMetaSignature, sendWhatsApp, sendWhatsAppTemplate, requestPhoneCall, listMetaTemplates, metaSettings } from './integrations.js';
+import { channelEnabled, channels, listIntegrations, testConnection, verifyMetaSignature, sendWhatsApp, requestPhoneCall, listMetaTemplates, metaSettings } from './integrations.js';
+import { dispatchCampaign } from './campaigns.js';
+import { deliverWebhook, validateWebhookUrl, webhookEventTypes } from './webhooks.js';
 import { geminiService } from './gemini.js';
 import { getAICredits, grantAICredits, setAIFallbackMessage } from './ai-credits.js';
+import { aiCreditPackages, type AICreditPackageCode } from './ai-credit-packages.js';
 import { ragService } from './rag.js';
 import * as company from './company.js';
 import * as platform from './platform.js';
@@ -47,7 +50,7 @@ function widgetCookieOptions() {
 const json = <T>(schema: z.ZodType<T>, req: Request) => schema.parse(req.body ?? {});
 
 apiRouter.get('/public/plans', route(async (_req, res) => withoutTenant(async () => {
-  const plans = await rows(`SELECT id,slug,name,monthly_price_cents AS "monthlyPriceCents",monthly_ai_credits AS "monthlyAICredits",
+  const plans = await rows(`SELECT id,slug,name,monthly_price_cents AS "monthlyPriceCents",setup_fee_cents AS "setupFeeCents",monthly_ai_credits AS "monthlyAICredits",
     max_agents AS "maxAgents",max_departments AS "maxDepartments",site_chat AS "siteChat",gemini_ai AS "geminiAI",
     whatsapp_meta AS "whatsappMeta",order_management AS "orderManagement",advanced_reports AS "advancedReports",
      custom_domain AS "customDomain",internal_departments AS "internalDepartments" FROM plans WHERE active AND slug <> 'vitazza-inicial' ORDER BY monthly_price_cents`);
@@ -67,15 +70,36 @@ apiRouter.get('/public/tenants/:slug/access', route(async (req, res) => withoutT
     localLogin: !tenant.host && tenant.id === vitazzaTenantId });
 })));
 apiRouter.post('/public/leads', route(async (req, res) => withoutTenant(async () => {
-  const data = json(z.object({ name: trim(160), company: trim(160), whatsapp: trim(40), email, planSlug: z.string().max(80).optional(), message: z.string().max(4000).default('') }), req);
-  const lead = await one(`INSERT INTO commercial_leads(name,company,whatsapp,email,plan_slug,message) VALUES($1,$2,$3,$4,$5,$6)
-    RETURNING id,name,company,created_at AS "createdAt"`, [data.name,data.company,data.whatsapp,data.email,data.planSlug || null,data.message]);
+  const data = json(z.object({ name: trim(160), company: trim(160), whatsapp: trim(40), email,
+    planSlug: z.string().trim().max(80).optional(), extraPackage:z.enum(['credits-3000','credits-10000']).optional(),
+    message: z.string().max(4000).default('') }).refine(value=>!(value.planSlug&&value.extraPackage),
+      'Selecione um plano ou um pacote extra, não ambos.'), req);
+  const planSlug=data.planSlug || null;
+  if(planSlug && !await one('SELECT 1 FROM plans WHERE slug=$1 AND active',[planSlug]))
+    throw new HttpError(400,'Selecione um plano ativo.');
+  const lead = await one(`INSERT INTO commercial_leads(name,company,whatsapp,email,plan_slug,extra_package,message)
+    VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,name,company,created_at AS "createdAt"`,
+    [data.name,data.company,data.whatsapp,data.email,planSlug,data.extraPackage ?? null,data.message]);
   res.status(201).json({ success: true, lead });
 })));
 apiRouter.get('/master/commercial-leads', route(async (req, res) => {
   const actor = await requireStaff(req);
   if (!await isPlatformAdministrator(actor.id, 'platform.tenants.manage')) throw new HttpError(403, 'Acesso restrito.');
-  return withoutTenant(async () => res.json(await rows(`SELECT id,name,company,whatsapp,email,plan_slug AS "planSlug",message,status,created_at AS "createdAt" FROM commercial_leads ORDER BY created_at DESC LIMIT 500`)));
+  return withoutTenant(async () => res.json(await rows(`SELECT id,name,company,whatsapp,email,plan_slug AS "planSlug",
+    extra_package AS "extraPackage",message,status,created_at AS "createdAt" FROM commercial_leads ORDER BY created_at DESC LIMIT 500`)));
+}));
+apiRouter.patch('/master/commercial-leads/:id', route(async (req,res) => {
+  const actor=await requireStaff(req);
+  if(!await isPlatformAdministrator(actor.id,'platform.tenants.manage'))throw new HttpError(403,'Acesso restrito.');
+  return withoutTenant(async()=>{
+    const id=uuid.parse(req.params.id);
+    const status=json(z.object({status:z.enum(['NEW','CONTACTED','CONVERTED','ARCHIVED'])}),req).status;
+    const lead=await one(`UPDATE commercial_leads SET status=$1,updated_at=now() WHERE id=$2
+      RETURNING id,name,company,whatsapp,email,plan_slug AS "planSlug",extra_package AS "extraPackage",
+        message,status,created_at AS "createdAt"`,[status,id]);
+    if(!lead)throw new HttpError(404,'Lead não encontrado.');
+    res.json(lead);
+  });
 }));
 
 apiRouter.use((req, _res, next) => {
@@ -122,8 +146,48 @@ apiRouter.get('/account',route(async(req,res)=>{
 }));
 apiRouter.get('/webhooks',route(async(req,res)=>{await requirePermission(req,'integrations.read');res.json(await rows(`SELECT id,name,url,events,enabled,created_at AS "createdAt",updated_at AS "updatedAt" FROM outbound_webhooks ORDER BY created_at DESC`));}));
 apiRouter.get('/webhooks/events',route(async(req,res)=>{await requirePermission(req,'integrations.read');res.json(await rows(`SELECT id,webhook_id AS "webhookId",event_type AS "eventType",status,response_code AS "responseCode",error,attempts,created_at AS "createdAt",delivered_at AS "deliveredAt" FROM webhook_events ORDER BY created_at DESC LIMIT 200`));}));
-apiRouter.post('/webhooks',route(async(req,res)=>{const actor=await requirePermission(req,'integrations.write');const d=json(z.object({name:trim(120),url:z.url({protocol:/^https$/}),secret:trim(200),events:z.array(trim(80)).max(30)}),req);const row=await one(`INSERT INTO outbound_webhooks(name,url,secret,events,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,name,url,events,enabled,created_at AS "createdAt"`,[d.name,d.url,d.secret,d.events,actor.id]);await audit('WEBHOOK_CREATED','WEBHOOK',actor,row?.id);res.status(201).json(row);}));
-apiRouter.post('/webhooks/:id/test',route(async(req,res)=>{const actor=await requirePermission(req,'integrations.write');const id=uuid.parse(req.params.id);const hook=await one<{url:string;secret:string}>(`SELECT url,secret FROM outbound_webhooks WHERE id=$1 AND enabled`,[id]);if(!hook)throw new HttpError(404,'Webhook indisponível.');const event=await one<{id:string}>(`INSERT INTO webhook_events(webhook_id,event_type,payload,status) VALUES($1,'test',jsonb_build_object('test',true),'PENDING') RETURNING id`,[id]);let status='FAILED',code:number|null=null,error:string|null=null;try{const body=JSON.stringify({id:event?.id,event:'test',createdAt:new Date().toISOString()});const signature=createHash('sha256').update(hook.secret+body).digest('hex');const response=await fetch(hook.url,{method:'POST',headers:{'Content-Type':'application/json','X-Vitazza-Signature':signature},body,redirect:'error',signal:AbortSignal.timeout(8000)});code=response.status;status=response.ok?'DELIVERED':'FAILED';}catch(e){error=e instanceof Error?e.message.slice(0,300):'Falha de conexão';}await query(`UPDATE webhook_events SET status=$2,response_code=$3,error=$4,attempts=1,delivered_at=CASE WHEN $2='DELIVERED' THEN now() END WHERE id=$1`,[event?.id,status,code,error]);await audit('WEBHOOK_TESTED','WEBHOOK',actor,id,{status,code});res.json({status,responseCode:code,error});}));
+apiRouter.post('/webhooks',route(async(req,res)=>{
+  const actor=await requirePermission(req,'integrations.write');
+  const data=json(z.object({name:trim(120),url:z.url({protocol:/^https$/}),secret:trim(200),
+    events:z.array(z.union([z.enum(webhookEventTypes),z.literal('*')])).min(1).max(30)}),req);
+  const url=await validateWebhookUrl(data.url);
+  const row=await one(`INSERT INTO outbound_webhooks(name,url,secret,events,created_by) VALUES($1,$2,$3,$4,$5)
+    RETURNING id,name,url,events,enabled,created_at AS "createdAt"`,[data.name,url.toString(),data.secret,data.events,actor.id]);
+  await audit('WEBHOOK_CREATED','WEBHOOK',actor,row?.id);
+  res.status(201).json(row);
+}));
+apiRouter.patch('/webhooks/:id',route(async(req,res)=>{
+  const actor=await requirePermission(req,'integrations.write');
+  const id=uuid.parse(req.params.id);
+  const data=json(z.object({name:trim(120).optional(),url:z.url({protocol:/^https$/}).optional(),secret:trim(200).optional(),
+    events:z.array(z.union([z.enum(webhookEventTypes),z.literal('*')])).max(30).optional(),enabled:z.boolean().optional()})
+    .refine(value=>Object.keys(value).length>0,'Informe ao menos um campo para atualizar.'),req);
+  const url=data.url ? (await validateWebhookUrl(data.url)).toString() : null;
+  const updated=await one(`UPDATE outbound_webhooks SET name=coalesce($1,name),url=coalesce($2,url),secret=coalesce($3,secret),
+    events=coalesce($4,events),enabled=coalesce($5,enabled),updated_at=now() WHERE id=$6
+    RETURNING id,name,url,events,enabled,updated_at AS "updatedAt"`,
+    [data.name ?? null,url,data.secret ?? null,data.events ?? null,data.enabled ?? null,id]);
+  if(!updated)throw new HttpError(404,'Webhook não encontrado.');
+  await audit('WEBHOOK_UPDATED','WEBHOOK',actor,id,{enabled:data.enabled});
+  res.json(updated);
+}));
+apiRouter.delete('/webhooks/:id',route(async(req,res)=>{
+  const actor=await requirePermission(req,'integrations.write');
+  const id=uuid.parse(req.params.id);
+  if(!(await query('DELETE FROM outbound_webhooks WHERE id=$1',[id])).rowCount)throw new HttpError(404,'Webhook não encontrado.');
+  await audit('WEBHOOK_DELETED','WEBHOOK',actor,id);
+  res.json({success:true});
+}));
+apiRouter.post('/webhooks/:id/test',route(async(req,res)=>{
+  const actor=await requirePermission(req,'integrations.write');
+  const id=uuid.parse(req.params.id);
+  if(!await one('SELECT id FROM outbound_webhooks WHERE id=$1 AND enabled',[id]))throw new HttpError(404,'Webhook indisponível.');
+  const event=await one<{id:string}>(`INSERT INTO webhook_events(webhook_id,event_type,payload,status)
+    VALUES($1,'test',jsonb_build_object('test',true),'PENDING') RETURNING id`,[id]);
+  const result=await deliverWebhook(event!.id);
+  await audit('WEBHOOK_TESTED','WEBHOOK',actor,id,{status:result.status,responseCode:result.responseCode});
+  res.json(result);
+}));
 apiRouter.post('/api-keys',route(async(req,res)=>{const actor=await requirePermission(req,'integrations.write');const d=json(z.object({label:trim(100),scopes:z.array(z.enum(['contacts.read','conversations.read','messages.write','products.read'])).min(1),expiresAt:z.iso.datetime().optional()}),req);const token='vza_'+randomBytes(32).toString('base64url');const prefix=token.slice(0,10);const row=await one(`INSERT INTO integration_api_keys(label,token_hash,token_prefix,scopes,expires_at,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,label,token_prefix AS "tokenPrefix",scopes,expires_at AS "expiresAt",created_at AS "createdAt"`,[d.label,createHash('sha256').update(token).digest('hex'),prefix,d.scopes,d.expiresAt||null,actor.id]);await audit('API_KEY_CREATED','API_KEY',actor,row?.id,{scopes:d.scopes});res.status(201).json({...row,token});}));
 apiRouter.get('/api-keys',route(async(req,res)=>{await requirePermission(req,'integrations.read');res.json(await rows(`SELECT id,label,token_prefix AS "tokenPrefix",scopes,expires_at AS "expiresAt",revoked_at AS "revokedAt",created_at AS "createdAt" FROM integration_api_keys ORDER BY created_at DESC`));}));
 apiRouter.delete('/api-keys/:id',route(async(req,res)=>{const actor=await requirePermission(req,'integrations.write');const id=uuid.parse(req.params.id);const result=await query(`UPDATE integration_api_keys SET revoked_at=coalesce(revoked_at,now()) WHERE id=$1`,[id]);if(!result.rowCount)throw new HttpError(404,'Chave não encontrada.');await audit('API_KEY_REVOKED','API_KEY',actor,id);res.json({success:true});}));
@@ -136,7 +200,7 @@ apiRouter.get('/integration-api/products',route(async(req,res)=>{const bearer=/^
 // managers and emits an audit event; clients never choose SQL identifiers.
 const moduleTables = {
   wallets: ['contact_wallets', 'name'], tags: ['contact_tags', 'name'], replies: ['quick_replies', 'title'],
-  templates: ['whatsapp_templates', 'name'], automations: ['automation_rules', 'name'], campaigns: ['whatsapp_campaigns', 'name'],
+  templates: ['whatsapp_templates', 'name'], automations: ['automation_rules', 'name'],
 } as const;
 apiRouter.get('/workspace/:module', route(async (req, res) => {
   const actor = await requireStaff(req, staffRoles);
@@ -185,25 +249,127 @@ apiRouter.post('/workspace/:module', route(async (req, res) => {
     const row = await transaction(async () => { const c = await conversations.getConversation(data.conversationId); if (actor.role === 'AGENT' && c.department !== actor.department && c.assignedUserId !== actor.id) throw new HttpError(403,'Conversa fora da sua fila.'); const t = await one(`INSERT INTO conversation_tickets(conversation_id,title,description,priority,department,assigned_user_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`, [c.id.replace('conv-',''),data.title,data.description,data.priority,data.department,data.assignedUserId || null,actor.id]); await query(`INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'CREATED')`,[t?.id,actor.id]); await audit('TICKET_CREATED','TICKET',actor,t?.id); return t; }); return res.status(201).json(row);
   }
   if (moduleName === 'calls') { const data=json(z.object({conversationId:z.string().optional(),contactId:uuid.nullish(),phone:z.string().regex(/^\+?[0-9]{8,20}$/),direction:z.enum(['INBOUND','OUTBOUND']).default('OUTBOUND')}),req); const saved=await one<{id:string}>(`INSERT INTO phone_calls(conversation_id,contact_id,direction,status,created_by) VALUES($1,$2,$3,'REQUESTED',$4) RETURNING id`,[data.conversationId?.replace(/^conv-/,'')||null,data.contactId||null,data.direction,actor.id]); await audit('CALL_REQUESTED','PHONE_CALL',actor,saved?.id); try { const result=await requestPhoneCall(data.phone,data.direction); const call=await one(`UPDATE phone_calls SET status=$2,provider_call_id=$3,started_at=now() WHERE id=$1 RETURNING *`,[saved?.id,result.status||'QUEUED',result.id]); return res.status(201).json(call); } catch(error) { await query(`UPDATE phone_calls SET status='FAILED',details=$2 WHERE id=$1`,[saved?.id,{error:error instanceof Error?error.message:'Falha'}]); throw error; } }
-  if (moduleName === 'webhooks') { const d=json(z.object({name:trim(120),url:z.url({protocol:/^https$/}),secret:trim(200),events:z.array(trim(80)).max(30)}),req);const row=await one(`INSERT INTO outbound_webhooks(name,url,secret,events,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,name,url,events,enabled`,[d.name,d.url,d.secret,d.events,actor.id]);await audit('WEBHOOK_CREATED','WEBHOOK',actor,row?.id);return res.status(201).json(row); }
+  if (moduleName === 'webhooks') {
+    const data=json(z.object({name:trim(120),url:z.url({protocol:/^https$/}),secret:trim(200),
+        events:z.array(z.union([z.enum(webhookEventTypes),z.literal('*')])).min(1).max(30)}),req);
+    const url=await validateWebhookUrl(data.url);
+    const row=await one(`INSERT INTO outbound_webhooks(name,url,secret,events,created_by)
+      VALUES($1,$2,$3,$4,$5) RETURNING id,name,url,events,enabled`,[data.name,url.toString(),data.secret,data.events,actor.id]);
+    await audit('WEBHOOK_CREATED','WEBHOOK',actor,row?.id);
+    return res.status(201).json(row);
+  }
   if (moduleName === 'api-keys') { const d=json(z.object({label:trim(100),scopes:z.array(z.enum(['contacts.read','conversations.read','messages.write'])).min(1)}),req);const token='vza_'+randomBytes(32).toString('base64url');const row=await one(`INSERT INTO integration_api_keys(label,token_hash,token_prefix,scopes,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,label,token_prefix AS "tokenPrefix",scopes`,[d.label,createHash('sha256').update(token).digest('hex'),token.slice(0,10),d.scopes,actor.id]);await audit('API_KEY_CREATED','API_KEY',actor,row?.id,{scopes:d.scopes});return res.status(201).json({...row,token}); }
   if (moduleName === 'skills') { const d=json(z.object({userId:uuid,skill:trim(80)}),req); const row=await one(`INSERT INTO operator_skills(user_id,skill) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING *`,[d.userId,d.skill]); await audit('OPERATOR_SKILL_ADDED','USER',actor,d.userId,{skill:d.skill}); return res.status(201).json(row||{...d}); }
-  const table=moduleTables[moduleName as keyof typeof moduleTables]; if(table){ const data=json(z.object({name:trim(120),color:z.string().regex(/^#[0-9a-f]{6}$/i).optional(),content:z.string().max(8000).optional(),body:z.string().max(8000).optional(),language:z.string().max(20).optional(),category:z.string().max(40).optional(),triggerType:z.string().max(80).optional(),conditions:z.record(z.string(),z.unknown()).optional(),actions:z.record(z.string(),z.unknown()).optional()}),req); let row; if(moduleName==='wallets') row=await one('INSERT INTO contact_wallets(name) VALUES($1) RETURNING *',[data.name]); else if(moduleName==='tags') row=await one('INSERT INTO contact_tags(name,color) VALUES($1,$2) RETURNING *',[data.name,data.color||'#176548']); else if(moduleName==='replies') row=await one('INSERT INTO quick_replies(title,content) VALUES($1,$2) RETURNING *',[data.name,data.content||'']); else if(moduleName==='templates') row=await one('INSERT INTO whatsapp_templates(name,language,category,body) VALUES($1,$2,$3,$4) RETURNING *',[data.name,data.language||'pt_BR',data.category||'UTILITY',data.body||'']); else if(moduleName==='automations') row=await one('INSERT INTO automation_rules(name,trigger_type,conditions,actions) VALUES($1,$2,$3,$4) RETURNING *',[data.name,data.triggerType||'MANUAL',data.conditions||{},data.actions||{}]); else if(moduleName==='campaigns') row=await one('INSERT INTO whatsapp_campaigns(name,segment,created_by) VALUES($1,$2,$3) RETURNING *',[data.name,data.conditions||{},actor.id]); await audit('WORKSPACE_RECORD_CREATED',moduleName.toUpperCase(),actor,row?.id); return res.status(201).json(row); }
+  if (moduleName === 'campaigns') {
+    const data = json(z.object({ name:trim(120), templateId:uuid.nullish(), walletId:uuid.nullish(), tagId:uuid.nullish(),
+      scheduledAt:z.iso.datetime().optional() }), req);
+    if (data.scheduledAt && Date.parse(data.scheduledAt) <= Date.now()) throw new HttpError(400,'Agende a campanha para um horário futuro.');
+    if (data.templateId && !await one('SELECT id FROM whatsapp_templates WHERE id=$1 AND provider_status=$2',[data.templateId,'APPROVED']))
+      throw new HttpError(409,'Selecione um template aprovado pela Meta.');
+    if (data.scheduledAt && !data.templateId) throw new HttpError(400,'Selecione um template aprovado para agendar.');
+    const row = await one(`INSERT INTO whatsapp_campaigns(name,template_id,segment,scheduled_at,status,created_by)
+      VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,template_id AS "templateId",segment,scheduled_at AS "scheduledAt",status,created_at AS "createdAt"`,
+      [data.name,data.templateId ?? null,{walletId:data.walletId ?? null,tagId:data.tagId ?? null},
+        data.scheduledAt ?? null,data.scheduledAt ? 'SCHEDULED' : 'DRAFT',actor.id]);
+    await audit('CAMPAIGN_CREATED','CAMPAIGN',actor,row?.id);
+    return res.status(201).json(row);
+  }
+  if (moduleName === 'automations') {
+    const data=json(z.object({name:trim(120),keyword:trim(120),departmentId:uuid,enabled:z.boolean().default(false)}),req);
+    const department=await one<{name:string;customerVisible:boolean}>(
+      'SELECT name,customer_visible AS "customerVisible" FROM departments WHERE id=$1',[data.departmentId]);
+    if(!department)throw new HttpError(400,'Selecione um setor existente.');
+    if(!department.customerVisible)await requirePlanFeature('internalDepartments');
+    const row=await one(`INSERT INTO automation_rules(name,trigger_type,conditions,actions,enabled)
+      VALUES($1,'MESSAGE_RECEIVED',$2,$3,$4) RETURNING id,name,trigger_type AS "triggerType",conditions,actions,enabled,updated_at AS "updatedAt"`,
+      [data.name,{keyword:data.keyword},{type:'HANDOFF_TO_DEPARTMENT',departmentId:data.departmentId},data.enabled]);
+    await audit('AUTOMATION_RULE_CREATED','AUTOMATION',actor,row?.id,{department:department.name,enabled:data.enabled});
+    return res.status(201).json(row);
+  }
+  const table=moduleTables[moduleName as keyof typeof moduleTables]; if(table){ const data=json(z.object({name:trim(120),color:z.string().regex(/^#[0-9a-f]{6}$/i).optional(),content:z.string().max(8000).optional(),body:z.string().max(8000).optional(),language:z.string().max(20).optional(),category:z.string().max(40).optional(),triggerType:z.string().max(80).optional(),conditions:z.record(z.string(),z.unknown()).optional(),actions:z.record(z.string(),z.unknown()).optional()}),req); let row; if(moduleName==='wallets') row=await one('INSERT INTO contact_wallets(name) VALUES($1) RETURNING *',[data.name]); else if(moduleName==='tags') row=await one('INSERT INTO contact_tags(name,color) VALUES($1,$2) RETURNING *',[data.name,data.color||'#176548']); else if(moduleName==='replies') row=await one('INSERT INTO quick_replies(title,content) VALUES($1,$2) RETURNING *',[data.name,data.content||'']); else if(moduleName==='templates') row=await one('INSERT INTO whatsapp_templates(name,language,category,body) VALUES($1,$2,$3,$4) RETURNING *',[data.name,data.language||'pt_BR',data.category||'UTILITY',data.body||'']); else if(moduleName==='automations') row=await one('INSERT INTO automation_rules(name,trigger_type,conditions,actions) VALUES($1,$2,$3,$4) RETURNING *',[data.name,data.triggerType||'MANUAL',data.conditions||{},data.actions||{}]); await audit('WORKSPACE_RECORD_CREATED',moduleName.toUpperCase(),actor,row?.id); return res.status(201).json(row); }
   throw new HttpError(404,'Módulo não encontrado.');
 }));
 apiRouter.patch('/workspace/:module/:id', route(async (req,res)=>{
  const actor=await requireStaff(req,manager); const id=uuid.parse(req.params.id); const moduleName=req.params.module;
- if(moduleName==='contacts'){ const d=json(z.object({name:trim(255),email:z.email().max(255).nullable().optional(),phone:z.string().max(50).nullable().optional(),blocked:z.boolean().optional()}),req); const r=await one(`UPDATE contacts SET name=$1,email=$2,phone=$3,blocked_at=CASE WHEN $4 THEN coalesce(blocked_at,now()) ELSE NULL END WHERE id=$5 RETURNING id,name,email,phone,blocked_at AS "blockedAt"`,[d.name,d.email||null,d.phone||null,d.blocked||false,id]); if(!r)throw new HttpError(404,'Contato não encontrado.'); await audit(d.blocked?'CONTACT_BLOCKED':'CONTACT_UPDATED','CONTACT',actor,id); return res.json(r); }
+ if(moduleName==='contacts'){
+   const d=json(z.object({name:trim(255).optional(),email:z.email().max(255).nullable().optional(),phone:z.string().max(50).nullable().optional(),blocked:z.boolean().optional()}),req);
+   if(Object.keys(d).length===0)throw new HttpError(400,'Informe ao menos um campo para atualizar.');
+   const r=await one(`UPDATE contacts SET
+     name=CASE WHEN $1 THEN $2 ELSE name END,
+     email=CASE WHEN $3 THEN $4 ELSE email END,
+     phone=CASE WHEN $5 THEN $6 ELSE phone END,
+     blocked_at=CASE WHEN $7 THEN CASE WHEN $8 THEN coalesce(blocked_at,now()) ELSE NULL END ELSE blocked_at END
+     WHERE id=$9 RETURNING id,name,email,phone,blocked_at AS "blockedAt"`,
+     ['name' in d,d.name,'email' in d,d.email,'phone' in d,d.phone,'blocked' in d,d.blocked ?? false,id]);
+   if(!r)throw new HttpError(404,'Contato não encontrado.');
+   await audit(d.blocked?'CONTACT_BLOCKED':'CONTACT_UPDATED','CONTACT',actor,id);
+   return res.json(r);
+ }
  if(moduleName==='tickets'){ const d=json(z.object({status:z.enum(['OPEN','IN_PROGRESS','RESOLVED','CLOSED']).optional(),priority:z.enum(['LOW','NORMAL','HIGH','URGENT']).optional(),department:trim(100).optional(),assignedUserId:uuid.nullish().optional(),dispositionId:uuid.nullish().optional()}),req); const r=await one(`UPDATE conversation_tickets SET status=coalesce($1,status),priority=coalesce($2,priority),department=coalesce($3,department),assigned_user_id=coalesce($4,assigned_user_id),disposition_id=coalesce($5,disposition_id),updated_at=now() WHERE id=$6 RETURNING *`,[d.status,d.priority,d.department,d.assignedUserId,d.dispositionId,id]); if(!r)throw new HttpError(404,'Ticket não encontrado.'); await query('INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,$3,$4)',[id,actor.id,'UPDATED',d]); await audit('TICKET_UPDATED','TICKET',actor,id,d); return res.json(r); }
+ if(moduleName==='automations'){
+   const data=json(z.object({name:trim(120),keyword:trim(120),departmentId:uuid,enabled:z.boolean()}),req);
+   const department=await one<{name:string;customerVisible:boolean}>(
+     'SELECT name,customer_visible AS "customerVisible" FROM departments WHERE id=$1',[data.departmentId]);
+   if(!department)throw new HttpError(400,'Selecione um setor existente.');
+   if(!department.customerVisible)await requirePlanFeature('internalDepartments');
+   const row=await one(`UPDATE automation_rules SET name=$1,trigger_type='MESSAGE_RECEIVED',conditions=$2,actions=$3,
+     enabled=$4,updated_at=now() WHERE id=$5
+     RETURNING id,name,trigger_type AS "triggerType",conditions,actions,enabled,updated_at AS "updatedAt"`,
+     [data.name,{keyword:data.keyword},{type:'HANDOFF_TO_DEPARTMENT',departmentId:data.departmentId},data.enabled,id]);
+   if(!row)throw new HttpError(404,'Regra não encontrada.');
+   await audit('AUTOMATION_RULE_UPDATED','AUTOMATION',actor,id,{department:department.name,enabled:data.enabled});
+   return res.json(row);
+ }
  throw new HttpError(400,'Este módulo não permite edição por esta rota.');
 }));
 apiRouter.delete('/workspace/:module/:id', route(async (req,res)=>{ const actor=await requireStaff(req,manager); const id=uuid.parse(req.params.id); const moduleName=req.params.module; const config={wallets:'contact_wallets',tags:'contact_tags',replies:'quick_replies',templates:'whatsapp_templates',automations:'automation_rules',campaigns:'whatsapp_campaigns'} as const; const table=config[moduleName as keyof typeof config]; if(!table)throw new HttpError(400,'Este módulo não permite exclusão.'); const removed=await query(`DELETE FROM ${table} WHERE id=$1`,[id]); if(!removed.rowCount)throw new HttpError(404,'Registro não encontrado.'); await audit('WORKSPACE_RECORD_DELETED',moduleName.toUpperCase(),actor,id); res.json({success:true}); }));
-apiRouter.post('/workspace/contacts/:id/relations',route(async(req,res)=>{const actor=await requireStaff(req,manager);const contactId=uuid.parse(req.params.id);const d=json(z.object({walletId:uuid.nullish(),tagId:uuid.nullish()}),req);if(!await one('SELECT id FROM contacts WHERE id=$1',[contactId]))throw new HttpError(404,'Contato não encontrado.');if(d.walletId)await query('INSERT INTO contact_wallet_members(contact_id,wallet_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[contactId,d.walletId]);if(d.tagId)await query('INSERT INTO contact_tag_links(contact_id,tag_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[contactId,d.tagId]);await audit('CONTACT_RELATION_ADDED','CONTACT',actor,contactId,d);res.json({success:true});}));
-apiRouter.post('/workspace/campaigns/:id/dispatch',route(async(req,res)=>{const actor=await requireStaff(req,manager);if(!await channelEnabled('whatsapp'))throw new HttpError(409,'Ative o canal WhatsApp antes do disparo.');const campaignId=uuid.parse(req.params.id);const campaign=await one<{id:string;template_id:string|null;segment:Record<string,unknown>;status:string}>(`SELECT id,template_id,segment,status FROM whatsapp_campaigns WHERE id=$1`,[campaignId]);if(!campaign)throw new HttpError(404,'Campanha não encontrada.');if(!campaign.template_id)throw new HttpError(409,'Associe um template aprovado à campanha antes de disparar.');const template=await one<{body:string;provider_status:string}>(`SELECT body,provider_status FROM whatsapp_templates WHERE id=$1`,[campaign.template_id]);if(!template||template.provider_status!=='APPROVED')throw new HttpError(409,'O template precisa estar aprovado pela Meta.');const audience=await rows<{id:string;phone:string;name:string}>(`SELECT c.id,c.phone,c.name FROM contacts c WHERE c.phone IS NOT NULL AND c.blocked_at IS NULL AND ($1::text IS NULL OR EXISTS(SELECT 1 FROM contact_wallet_members m WHERE m.contact_id=c.id AND m.wallet_id=$1::uuid)) AND ($2::text IS NULL OR EXISTS(SELECT 1 FROM contact_tag_links t WHERE t.contact_id=c.id AND t.tag_id=$2::uuid)) ORDER BY c.id LIMIT 500`,[typeof campaign.segment.walletId==='string'?campaign.segment.walletId:null,typeof campaign.segment.tagId==='string'?campaign.segment.tagId:null]);await query(`UPDATE whatsapp_campaigns SET status='RUNNING' WHERE id=$1`,[campaignId]);let sent=0,failed=0;for(const contact of audience){await query(`INSERT INTO campaign_deliveries(campaign_id,contact_id,status) VALUES($1,$2,'PENDING') ON CONFLICT DO NOTHING`,[campaignId,contact.id]);try{await sendWhatsApp(contact.phone,template.body.replaceAll('{{nome}}',contact.name));await query(`UPDATE campaign_deliveries SET status='SENT',sent_at=now(),updated_at=now() WHERE campaign_id=$1 AND contact_id=$2`,[campaignId,contact.id]);sent++;}catch(error){await query(`UPDATE campaign_deliveries SET status='FAILED',error=$3,updated_at=now() WHERE campaign_id=$1 AND contact_id=$2`,[campaignId,contact.id,error instanceof Error?error.message.slice(0,300):'Falha no envio']);failed++;}}await query(`UPDATE whatsapp_campaigns SET status='COMPLETED' WHERE id=$1`,[campaignId]);await audit('WHATSAPP_CAMPAIGN_DISPATCHED','CAMPAIGN',actor,campaignId,{recipients:audience.length,sent,failed});res.json({recipients:audience.length,sent,failed});}));
+apiRouter.post('/workspace/contacts/:id/relations',route(async(req,res)=>{
+  const actor=await requireStaff(req,manager);
+  const contactId=uuid.parse(req.params.id);
+  const d=json(z.object({
+    walletIds:z.array(uuid).max(500).optional(),tagIds:z.array(uuid).max(500).optional(),
+    walletId:uuid.nullish().optional(),tagId:uuid.nullish().optional(),
+  }),req);
+  const walletIds=d.walletIds ?? (d.walletId ? [d.walletId] : undefined);
+  const tagIds=d.tagIds ?? (d.tagId ? [d.tagId] : undefined);
+  await transaction(async()=>{
+    if(!await one('SELECT id FROM contacts WHERE id=$1',[contactId]))throw new HttpError(404,'Contato não encontrado.');
+    if(walletIds){
+      const valid=await one<{count:number}>(`SELECT count(*)::int AS count FROM contact_wallets WHERE id=ANY($1::uuid[])`,[walletIds]);
+      if(valid?.count!==new Set(walletIds).size)throw new HttpError(400,'Uma ou mais carteiras não existem.');
+      await query('DELETE FROM contact_wallet_members WHERE contact_id=$1',[contactId]);
+      if(walletIds.length)await query('INSERT INTO contact_wallet_members(contact_id,wallet_id) SELECT $1,unnest($2::uuid[]) ON CONFLICT DO NOTHING',[contactId,walletIds]);
+    }
+    if(tagIds){
+      const valid=await one<{count:number}>(`SELECT count(*)::int AS count FROM contact_tags WHERE id=ANY($1::uuid[])`,[tagIds]);
+      if(valid?.count!==new Set(tagIds).size)throw new HttpError(400,'Uma ou mais etiquetas não existem.');
+      await query('DELETE FROM contact_tag_links WHERE contact_id=$1',[contactId]);
+      if(tagIds.length)await query('INSERT INTO contact_tag_links(contact_id,tag_id) SELECT $1,unnest($2::uuid[]) ON CONFLICT DO NOTHING',[contactId,tagIds]);
+    }
+    await audit('CONTACT_UPDATED','CONTACT',actor,contactId,{walletIds,tagIds});
+  });
+  res.json({success:true});
+}));
+apiRouter.post('/workspace/campaigns/:id/dispatch',route(async(req,res)=>{const actor=await requireStaff(req,manager);res.json(await dispatchCampaign(uuid.parse(req.params.id),actor));}));
 apiRouter.post('/workspace/templates/sync',route(async(req,res)=>{const actor=await requireStaff(req,manager);const result=await listMetaTemplates();let synced=0;for(const item of result.data){const body=item.components.find(component=>component.type==='BODY')?.text||item.name;await query(`INSERT INTO whatsapp_templates(name,language,category,provider_status,body) VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id,name) DO UPDATE SET language=excluded.language,category=excluded.category,provider_status=excluded.provider_status,body=excluded.body,updated_at=now()`,[item.name,item.language,item.category,item.status,body]);synced++;}await audit('WHATSAPP_TEMPLATES_SYNCED','INTEGRATION',actor,undefined,{count:synced});res.json({synced});}));
-apiRouter.post('/workspace/campaign-dispatch',route(async(req,res)=>{const actor=await requireStaff(req,manager);const id=uuid.parse(json(z.object({campaignId:uuid}),req).campaignId);const campaign=await one<{template_id:string|null;segment:Record<string,unknown>}>(`SELECT template_id,segment FROM whatsapp_campaigns WHERE id=$1`,[id]);if(!campaign)throw new HttpError(404,'Campanha não encontrada.');if(!campaign.template_id)throw new HttpError(409,'Associe um template aprovado antes de disparar.');const template=await one<{name:string;language:string;provider_status:string}>(`SELECT name,language,provider_status FROM whatsapp_templates WHERE id=$1`,[campaign.template_id]);if(!template||template.provider_status!=='APPROVED')throw new HttpError(409,'Template ainda não aprovado pela Meta.');const contacts=await rows<{id:string;phone:string;name:string}>(`SELECT c.id,c.phone,c.name FROM contacts c WHERE c.phone IS NOT NULL AND c.blocked_at IS NULL AND ($1::text IS NULL OR EXISTS(SELECT 1 FROM contact_wallet_members m WHERE m.contact_id=c.id AND m.wallet_id=$1::uuid)) AND ($2::text IS NULL OR EXISTS(SELECT 1 FROM contact_tag_links t WHERE t.contact_id=c.id AND t.tag_id=$2::uuid)) ORDER BY c.id LIMIT 500`,[typeof campaign.segment.walletId==='string'?campaign.segment.walletId:null,typeof campaign.segment.tagId==='string'?campaign.segment.tagId:null]);let sent=0,failed=0;for(const c of contacts){await query(`INSERT INTO campaign_deliveries(campaign_id,contact_id,status) VALUES($1,$2,'PENDING') ON CONFLICT DO NOTHING`,[id,c.id]);try{await sendWhatsAppTemplate(c.phone,template.name,template.language,c.name);await query(`UPDATE campaign_deliveries SET status='SENT',sent_at=now(),updated_at=now() WHERE campaign_id=$1 AND contact_id=$2`,[id,c.id]);sent++;}catch{await query(`UPDATE campaign_deliveries SET status='FAILED',updated_at=now() WHERE campaign_id=$1 AND contact_id=$2`,[id,c.id]);failed++;}}await query(`UPDATE whatsapp_campaigns SET status=$2,updated_at=now() WHERE id=$1`,[id,failed?'FAILED':'COMPLETED']);await audit('WHATSAPP_CAMPAIGN_DISPATCHED','CAMPAIGN',actor,id,{recipients:contacts.length,sent,failed});res.json({recipients:contacts.length,sent,failed});}));
-apiRouter.patch('/workspace/campaigns/:id/template',route(async(req,res)=>{const actor=await requireStaff(req,manager);const campaignId=uuid.parse(req.params.id);const d=json(z.object({templateId:uuid,segment:z.record(z.string(),z.unknown()).optional()}),req);const template=await one('SELECT id FROM whatsapp_templates WHERE id=$1 AND provider_status=$2',[d.templateId,'APPROVED']);if(!template)throw new HttpError(409,'Selecione um template aprovado.');const row=await one(`UPDATE whatsapp_campaigns SET template_id=$1,segment=coalesce($2,segment),updated_at=now() WHERE id=$3 RETURNING *`,[d.templateId,d.segment||null,campaignId]);if(!row)throw new HttpError(404,'Campanha não encontrada.');await audit('CAMPAIGN_CONFIGURED','CAMPAIGN',actor,campaignId);res.json(row);}));
-apiRouter.post('/campaign-dispatch',route(async(req,res)=>{const actor=await requireStaff(req,manager);const id=uuid.parse(json(z.object({campaignId:uuid}),req).campaignId);const campaign=await one<{template_id:string|null;segment:Record<string,unknown>}>(`SELECT template_id,segment FROM whatsapp_campaigns WHERE id=$1`,[id]);if(!campaign)throw new HttpError(404,'Campanha não encontrada.');if(!campaign.template_id)throw new HttpError(409,'Associe um template aprovado antes de disparar.');const template=await one<{name:string;language:string;provider_status:string}>(`SELECT name,language,provider_status FROM whatsapp_templates WHERE id=$1`,[campaign.template_id]);if(!template||template.provider_status!=='APPROVED')throw new HttpError(409,'Template ainda não aprovado pela Meta.');res.status(501).json({error:'Disparo disponível após homologar credenciais Meta.'});await audit('CAMPAIGN_DISPATCH_BLOCKED','CAMPAIGN',actor,id,{reason:'META_NOT_HOMOLOGATED'});}));
+apiRouter.post('/workspace/campaign-dispatch',route(async(req,res)=>{const actor=await requireStaff(req,manager);const id=uuid.parse(json(z.object({campaignId:uuid}),req).campaignId);res.json(await dispatchCampaign(id,actor));}));
+apiRouter.patch('/workspace/campaigns/:id/template',route(async(req,res)=>{
+  const actor=await requireStaff(req,manager);
+  const campaignId=uuid.parse(req.params.id);
+  const data=json(z.object({templateId:uuid,segment:z.record(z.string(),z.unknown()).optional(),
+    scheduledAt:z.iso.datetime().nullable().optional()}),req);
+  if(data.scheduledAt && Date.parse(data.scheduledAt)<=Date.now())throw new HttpError(400,'Agende a campanha para um horário futuro.');
+  if(!await one('SELECT id FROM whatsapp_templates WHERE id=$1 AND provider_status=$2',[data.templateId,'APPROVED']))
+    throw new HttpError(409,'Selecione um template aprovado.');
+  const row=await one(`UPDATE whatsapp_campaigns SET template_id=$1,segment=coalesce($2,segment),
+    scheduled_at=$3,status=CASE WHEN $3::timestamptz IS NULL THEN 'DRAFT' ELSE 'SCHEDULED' END,updated_at=now()
+    WHERE id=$4 AND status<>'RUNNING' RETURNING *`,
+    [data.templateId,data.segment ? JSON.stringify(data.segment):null,data.scheduledAt ?? null,campaignId]);
+  if(!row)throw new HttpError(404,'Campanha indisponível para edição.');
+  await audit('CAMPAIGN_CONFIGURED','CAMPAIGN',actor,campaignId,{scheduledAt:data.scheduledAt ?? null});
+  res.json(row);
+}));
+apiRouter.post('/campaign-dispatch',route(async(req,res)=>{const actor=await requireStaff(req,manager);const id=uuid.parse(json(z.object({campaignId:uuid}),req).campaignId);res.json(await dispatchCampaign(id,actor));}));
 async function requirePermission(req: Request, permission: string) {
   const actor = await requireStaff(req);
   await audit('PERMISSION_CHECK', 'AUTHORIZATION', actor, undefined, { permission, method: req.method, path: req.path });
@@ -284,7 +450,8 @@ apiRouter.post('/auth/logout', route(async (req, res) => {
 }));
 apiRouter.get('/auth/users', route(async (req, res) => {
   await requireStaff(req);
-  res.json(await rows<User>(`SELECT ${userColumns}, EXISTS(SELECT 1 FROM staff_sessions s WHERE s.user_id=u.id AND s.expires_at>now()) AS "isOnline"
+  res.json(await rows<User>(`SELECT ${userColumns}, EXISTS(SELECT 1 FROM staff_sessions s WHERE s.user_id=u.id AND s.expires_at>now()
+    AND s.last_seen_at>now()-interval '5 minutes') AS "isOnline"
     FROM users u WHERE is_active ORDER BY name`));
 }));
 apiRouter.post('/auth/users', route(async (req, res) => {
@@ -679,6 +846,33 @@ apiRouter.get('/ai/credits', route(async (req, res) => {
   const actor = await requireStaff(req, administrator);
   res.json(await getAICredits(await staffTenantId(actor.id)));
 }));
+apiRouter.get('/ai/credits/history',route(async(req,res)=>{
+  const actor=await requireStaff(req,administrator);
+  const tenant=await staffTenantId(actor.id);
+  const [grants,requests]=await Promise.all([
+    rows(`SELECT id,reference,credits,granted_at AS "grantedAt" FROM ai_credit_grants
+      WHERE tenant_id=$1 ORDER BY granted_at DESC LIMIT 100`,[tenant]),
+    rows(`SELECT id,package_code AS "packageCode",credits,price_cents AS "priceCents",status,
+      requested_at AS "requestedAt",processed_at AS "processedAt" FROM ai_credit_package_requests
+      WHERE tenant_id=$1 ORDER BY requested_at DESC LIMIT 100`,[tenant]),
+  ]);
+  res.json({grants,requests});
+}));
+apiRouter.post('/ai/credits/package-requests',route(async(req,res)=>{
+  const actor=await requireStaff(req,administrator);
+  const tenant=await staffTenantId(actor.id);
+  const {packageCode}=json(z.object({packageCode:z.enum(['credits-3000','credits-10000'])}),req);
+  const pack=aiCreditPackages[packageCode];
+  const request=await transaction(async()=>{
+    const saved=await one(`INSERT INTO ai_credit_package_requests(tenant_id,requested_by,package_code,credits,price_cents)
+      VALUES($1,$2,$3,$4,$5) RETURNING id,package_code AS "packageCode",credits,price_cents AS "priceCents",
+        status,requested_at AS "requestedAt",processed_at AS "processedAt"`,
+      [tenant,actor.id,packageCode,pack.credits,pack.priceCents]);
+    await audit('AI_CREDIT_PACKAGE_REQUESTED','AI_CREDITS',actor,saved?.id,{packageCode,credits:pack.credits});
+    return saved;
+  });
+  res.status(201).json(request);
+}));
 apiRouter.put('/ai/credits/fallback', route(async (req, res) => {
   const actor = await requireStaff(req, administrator);
   const { message } = json(z.object({ message: trim(500) }), req);
@@ -694,6 +888,34 @@ apiRouter.post('/master/tenants/:tenantId/ai-credit-grants', route(async (req, r
   const tenantId = uuid.parse(req.params.tenantId);
   const { credits, reference } = json(z.object({ credits: z.int().min(1).max(2_147_483_647), reference: trim(120) }), req);
   res.json(await withoutTenant(() => grantAICredits(tenantId, actor.id, credits, reference)));
+}));
+apiRouter.get('/master/ai-credit-package-requests',route(async(req,res)=>{
+  await requirePlatform(req,'platform.ai_credits.grant');
+  res.json(await withoutTenant(()=>rows(`SELECT r.id,r.tenant_id AS "tenantId",t.slug AS "tenantSlug",
+    u.name AS "requestedByName",r.package_code AS "packageCode",r.credits,r.price_cents AS "priceCents",
+    r.status,r.requested_at AS "requestedAt",r.processed_at AS "processedAt"
+    FROM ai_credit_package_requests r JOIN tenants t ON t.id=r.tenant_id
+    JOIN users u ON u.tenant_id=r.tenant_id AND u.id=r.requested_by
+    ORDER BY (r.status='REQUESTED') DESC,r.requested_at DESC LIMIT 500`)));
+}));
+apiRouter.patch('/master/ai-credit-package-requests/:id',route(async(req,res)=>{
+  const actor=await requirePlatform(req,'platform.ai_credits.grant');
+  const id=uuid.parse(req.params.id);
+  const {action}=json(z.object({action:z.enum(['ACTIVATE','REJECT'])}),req);
+  const updated=await withoutTenant(()=>transaction(async()=>{
+    const request=await one<{id:string;tenantId:string;packageCode:AICreditPackageCode;credits:number;status:string}>(
+      `SELECT id,tenant_id AS "tenantId",package_code AS "packageCode",credits,status
+        FROM ai_credit_package_requests WHERE id=$1 FOR UPDATE`,[id]);
+    if(!request)throw new HttpError(404,'Solicitação de pacote não encontrada.');
+    if(request.status!=='REQUESTED')throw new HttpError(409,'Esta solicitação já foi processada.');
+    if(action==='ACTIVATE')
+      await grantAICredits(request.tenantId,actor.id,request.credits,'package-request:'+request.id);
+    return one(`UPDATE ai_credit_package_requests SET status=$1,reviewed_by=$2,processed_at=now()
+      WHERE id=$3 RETURNING id,tenant_id AS "tenantId",package_code AS "packageCode",credits,
+        price_cents AS "priceCents",status,requested_at AS "requestedAt",processed_at AS "processedAt"`,
+      [action==='ACTIVATE'?'ACTIVATED':'REJECTED',actor.id,id]);
+  }));
+  res.json(updated);
 }));
 
 async function requirePlatform(req: Request,permission: string) {

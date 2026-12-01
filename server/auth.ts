@@ -50,8 +50,11 @@ const sessionToken = (req: Request) => cookieToken(req,'vitazza_session');
 export async function currentUser(req: Request) {
   const token = sessionToken(req);
   if (!token) return undefined;
-  return one<User>(`SELECT ${userColumns}, true AS "isOnline" FROM staff_sessions s JOIN users u ON u.id=s.user_id
-    WHERE s.token_hash=$1 AND s.expires_at>now() AND u.is_active`, [staffDigest(token)]);
+  const hash = staffDigest(token);
+  const user = await one<User>(`SELECT ${userColumns}, true AS "isOnline" FROM staff_sessions s JOIN users u ON u.id=s.user_id
+    WHERE s.token_hash=$1 AND s.expires_at>now() AND u.is_active`, [hash]);
+  if (user) await query('UPDATE staff_sessions SET last_seen_at=now() WHERE token_hash=$1', [hash]);
+  return user;
 }
 
 export async function requireStaff(req: Request, roles?: User['role'][]) {

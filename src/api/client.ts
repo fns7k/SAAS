@@ -37,7 +37,16 @@ export type AIReply = { replyText: string; detectedIntent: string; confidenceSco
   creditsUsed?: number; shouldHandoff: boolean; handoffReason?: string };
 export type AICreditBalance = {
   monthlyAllowance: number; monthlyUsed: number; extraRemaining: number; available: number;
-  fallbackMessage: string; enabled: boolean; exhausted: boolean; estimatedConversations: number | null;
+  periodStart:string; fallbackMessage: string; enabled: boolean; exhausted: boolean; estimatedConversations: number | null;
+};
+export type AICreditPackageRequest = {
+  id:string; packageCode:'credits-3000'|'credits-10000'; credits:number; priceCents:number;
+  status:'REQUESTED'|'ACTIVATED'|'REJECTED'; requestedAt:string; processedAt:string|null;
+  tenantId?:string; tenantSlug?:string; requestedByName?:string;
+};
+export type AICreditHistory = {
+  grants:Array<{id:string;reference:string;credits:number;grantedAt:string}>;
+  requests:AICreditPackageRequest[];
 };
 export type Branding = {
   id: string; slug: string; name: string; logoUrl: string | null; faviconUrl: string | null;
@@ -49,13 +58,17 @@ export type PlanFeatures = {
 };
 export type CompanyDomain = {host:string;kind:'SUBDOMAIN'|'CUSTOM';verified:boolean};
 export type PlanAccess = PlanFeatures & { name: string; maxAgents: number|null; maxDepartments: number|null; maxRagDocuments: number|null };
-export type PlanRecord = PlanAccess & { id: string; slug: string; monthlyPriceCents: number; monthlyAICredits: number; active: boolean };
+export type PlanRecord = PlanAccess & { id: string; slug: string; monthlyPriceCents: number; setupFeeCents:number|null; monthlyAICredits: number; active: boolean };
 export type TenantRecord = {
   id: string; name: string; slug: string; active: boolean; planId: string|null; subscriptionStatus: 'ACTIVE'|'SUSPENDED'|'CANCELED';
   aiCreditOverride: number|null; subdomain: string|null; customDomain: string|null; customDomainVerified: boolean;
 };
 export type TenantUpdate = Omit<TenantRecord,'id'|'customDomainVerified'|'planId'|'subdomain'> & {
   planId: string; subdomain?: string | null; admin?: { name:string; email:string; password:string };
+};
+export type CommercialLead = {
+  id:string; name:string; company:string; whatsapp:string; email:string; planSlug:string|null;
+  extraPackage:string|null; message:string; status:'NEW'|'CONTACTED'|'CONVERTED'|'ARCHIVED'; createdAt:string;
 };
 
 export const api = {
@@ -81,7 +94,8 @@ export const api = {
   addInternalNote: (id: string, content: string) => request<InternalNote>(conversation(id) + '/notes', write({ content })),
   takeControl: (id: string) => request<Conversation>(conversation(id) + '/take', write({})),
   returnToBot: (id: string) => request<Conversation>(conversation(id) + '/return-to-bot', write({})),
-  updateStatus: (id: string, status: ConversationStatus) => request<Conversation>(conversation(id) + '/status', write({ status }, 'PATCH')),
+  updateStatus: (id: string, status: ConversationStatus, dispositionId?:string) =>
+    request<Conversation>(conversation(id) + '/status', write({ status, dispositionId }, 'PATCH')),
   transfer: (id: string, department: string, assignedUserId?: string | null) =>
     request<Conversation>(conversation(id) + '/transfer', write({ department, assignedUserId })),
   getWidgetConfig: () => request<{ branding:Branding; enabled: boolean; consentVersion: string; privacyUrl?: string;
@@ -95,6 +109,9 @@ export const api = {
   verifyCompanyDomain: () => request<{verified:boolean}>('/company/domains/custom/verify',write({})),
   getPlan: () => request<PlanAccess|null>('/plan'),
   listTenants: () => request<TenantRecord[]>('/master/tenants'),
+  listCommercialLeads: () => request<CommercialLead[]>('/master/commercial-leads'),
+  updateCommercialLead: (id:string,status:CommercialLead['status']) =>
+    request<CommercialLead>('/master/commercial-leads/'+id,write({status},'PATCH')),
   saveTenant: (body:TenantUpdate,id?:string) => request<TenantRecord>(id ? '/master/tenants/'+id : '/master/tenants',write(body,id?'PUT':'POST')),
   verifyDomain: (id:string) => request<{verified:boolean}>('/master/tenants/'+id+'/verify-domain',write({})),
   listPlans: () => request<PlanRecord[]>('/master/plans'),
@@ -122,6 +139,12 @@ export const api = {
   updateAIConfig: (data: AIConfiguration) => request<AIConfiguration>('/ai/config', write(data, 'PUT')),
   simulateAI: (message: string) => request<AIReply>('/ai/simulate', write({ message })),
   getAICredits: () => request<AICreditBalance>('/ai/credits'),
+  getAICreditHistory: () => request<AICreditHistory>('/ai/credits/history'),
+  requestAICreditPackage: (packageCode:AICreditPackageRequest['packageCode']) =>
+    request<AICreditPackageRequest>('/ai/credits/package-requests',write({packageCode})),
+  listAICreditPackageRequests: () => request<AICreditPackageRequest[]>('/master/ai-credit-package-requests'),
+  processAICreditPackageRequest: (id:string,action:'ACTIVATE'|'REJECT') =>
+    request<AICreditPackageRequest>('/master/ai-credit-package-requests/'+id,write({action},'PATCH')),
   saveAICreditFallback: (message: string) => request<AICreditBalance>('/ai/credits/fallback', write({ message }, 'PUT')),
   getReportsOverview: (from?: string, to?: string) => request<ReportMetrics>(pathWithQuery('/reports/overview', { from, to })),
   getPrivacyRequests: () => request<PrivacyRequest[]>('/privacy/requests'),

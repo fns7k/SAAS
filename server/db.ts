@@ -142,6 +142,20 @@ export async function getAIConfig() {
 }
 
 export async function audit(action: string, entity: string, actor?: User, resourceId?: string, details?: Record<string, unknown>) {
-  await query('INSERT INTO audit_logs(action, resource_type, user_id, user_email, resource_id, details) VALUES ($1,$2,$3,$4,$5,$6)',
-    [action, entity, actor?.id, actor?.email, resourceId, details]);
+  await transaction(async () => {
+    await query('INSERT INTO audit_logs(action, resource_type, user_id, user_email, resource_id, details) VALUES ($1,$2,$3,$4,$5,$6)',
+      [action, entity, actor?.id, actor?.email, resourceId, details]);
+    const publishable = new Set([
+      'CONVERSATION_CREATED','CONVERSATION_HANDOFF_TRIGGERED','CONVERSATION_STATUS_CHANGED',
+      'CONVERSATION_TAKEN_BY_AGENT','CONVERSATION_TRANSFERRED','CUSTOMER_MESSAGE_RECEIVED',
+      'AGENT_MESSAGE_SENT','CONTACT_CREATED','CONTACT_UPDATED','TICKET_CREATED','TICKET_UPDATED',
+      'DELIVERY_CREATED','DELIVERY_UPDATED',
+    ]);
+    if (!tenantId() || !publishable.has(action)) return;
+    const payload = JSON.stringify({ event:action, resource:{type:entity,id:resourceId ?? null},
+      actor:actor ? {id:actor.id,email:actor.email} : null, details:details ?? {}, createdAt:new Date().toISOString() });
+    await query(`INSERT INTO webhook_events(webhook_id,event_type,payload)
+      SELECT id,$1,$2::jsonb FROM outbound_webhooks
+      WHERE enabled AND ($1=ANY(events) OR '*'=ANY(events))`,[action,payload]);
+  });
 }

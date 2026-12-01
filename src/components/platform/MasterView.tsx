@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, type PlanFeatures, type PlanRecord, type TenantRecord } from '../../api/client';
+import { api, type AICreditPackageRequest, type CommercialLead, type PlanFeatures, type PlanRecord, type TenantRecord } from '../../api/client';
 
 export const featureLabels: Record<keyof PlanFeatures,string> = {
   siteChat:'Chat no site', geminiAI:'IA Gemini', whatsappMeta:'WhatsApp Meta', orderManagement:'Pedidos e entregas',
@@ -13,6 +13,8 @@ const number = (form:FormData, key:string) => get(form,key) === '' ? null : Numb
 export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
   const [tenants,setTenants] = useState<TenantRecord[]>([]);
   const [plans,setPlans] = useState<PlanRecord[]>([]);
+  const [leads,setLeads] = useState<CommercialLead[]>([]);
+  const [packageRequests,setPackageRequests] = useState<AICreditPackageRequest[]>([]);
   const [tenantId,setTenantId] = useState('');
   const [planId,setPlanId] = useState('');
   const [loading,setLoading] = useState(true);
@@ -23,9 +25,13 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
   const plan = plans.find(item => item.id === planId);
 
   async function refresh() {
-    const [companies,contracts] = await Promise.all([api.listTenants(),api.listPlans()]);
+    const [companies,contracts,commercialLeads,requests] = await Promise.all([
+      api.listTenants(),api.listPlans(),api.listCommercialLeads(),api.listAICreditPackageRequests(),
+    ]);
     setTenants(companies);
     setPlans(contracts);
+    setLeads(commercialLeads);
+    setPackageRequests(requests);
   }
   useEffect(() => {
     refresh().catch((failure:Error) => setError(failure.message)).finally(() => setLoading(false));
@@ -50,6 +56,7 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
       const saved = await api.savePlan({
         ...flags, slug:get(form,'slug'), name:get(form,'name'), active:form.has('active'),
         monthlyPriceCents:Math.round(Number(get(form,'price'))*100), monthlyAICredits:Number(get(form,'monthlyAICredits')),
+        setupFeeCents:get(form,'setupFee') === '' ? null : Math.round(Number(get(form,'setupFee'))*100),
         maxAgents:number(form,'maxAgents'), maxDepartments:number(form,'maxDepartments'), maxRagDocuments:number(form,'maxRagDocuments'),
       },planId || undefined);
       setPlanId(saved.id);
@@ -89,6 +96,14 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
       element.reset();
       return `Pacote registrado. Saldo extra de ${new Intl.NumberFormat('pt-BR').format(credits.extraRemaining)} créditos.`;
     },false);
+  }
+
+  function processPackageRequest(request:AICreditPackageRequest,action:'ACTIVATE'|'REJECT') {
+    if(action==='ACTIVATE'&&!window.confirm('Confirme que o pagamento foi recebido. Os créditos serão adicionados ao saldo extra, sem expiração.'))return;
+    void run(async()=>{
+      await api.processAICreditPackageRequest(request.id,action);
+      return action==='ACTIVATE'?'Pacote ativado e créditos concedidos.':'Solicitação recusada.';
+    });
   }
 
   return <main className="vz-platform mx-auto max-w-6xl space-y-5 p-4 md:p-8">
@@ -154,6 +169,8 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
           <label>Nome<input className={field} name="name" defaultValue={plan?.name} maxLength={120} required /></label>
           <label>Identificador<input className={field} name="slug" defaultValue={plan?.slug} maxLength={63} pattern="[a-z0-9][a-z0-9\-]*" required /></label>
           <label>Mensalidade (R$)<input className={field} name="price" type="number" min={0} step="0.01" defaultValue={plan ? plan.monthlyPriceCents/100 : 0} required /></label>
+          <label>Implantação única (R$)<input className={field} name="setupFee" type="number" min={0} step="0.01"
+            defaultValue={plan?.setupFeeCents == null ? '' : plan.setupFeeCents/100} placeholder="Sob consulta" /></label>
           <label>Créditos IA por mês<input className={field} name="monthlyAICredits" type="number" min={0} step={1} defaultValue={plan?.monthlyAICredits ?? 0} required /></label>
           <label>Máximo de operadores<input className={field} name="maxAgents" type="number" min={0} step={1} defaultValue={plan?.maxAgents ?? ''} placeholder="Sem limite" /></label>
           <label>Máximo de setores<input className={field} name="maxDepartments" type="number" min={0} step={1} defaultValue={plan?.maxDepartments ?? ''} placeholder="Sem limite" /></label>
@@ -166,6 +183,69 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
           </fieldset>
           <button className={button} disabled={busy}>{plan ? 'Salvar plano' : 'Criar plano'}</button>
         </form>
+      </section>
+      <section className="vz-module-card space-y-4 lg:col-span-2">
+        <h2 className="vz-module-title">Leads do site</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead><tr className="border-b text-xs uppercase text-slate-500">
+              <th className="px-3 py-2">Contato</th><th className="px-3 py-2">Empresa</th>
+              <th className="px-3 py-2">Interesse</th><th className="px-3 py-2">Mensagem</th>
+              <th className="px-3 py-2">Recebido</th><th className="px-3 py-2">Status</th>
+            </tr></thead>
+            <tbody className="divide-y">
+              {leads.map(lead => <tr key={lead.id}>
+                <td className="px-3 py-3"><strong className="block">{lead.name}</strong>
+                  <a className="underline" href={'mailto:'+lead.email}>{lead.email}</a>
+                  <a className="block underline" href={'https://wa.me/'+lead.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer">{lead.whatsapp}</a>
+                </td>
+                <td className="px-3 py-3">{lead.company}</td>
+                <td className="px-3 py-3">{lead.extraPackage==='credits-3000'?'Pacote extra: +3.000 créditos (R$ 49)'
+                  :lead.extraPackage==='credits-10000'?'Pacote extra: +10.000 créditos (R$ 129)'
+                  :lead.planSlug || 'Não informado'}</td>
+                <td className="max-w-sm whitespace-pre-wrap px-3 py-3">{lead.message || '—'}</td>
+                <td className="px-3 py-3">{new Date(lead.createdAt).toLocaleString('pt-BR')}</td>
+                <td className="px-3 py-3"><select className={field} value={lead.status} disabled={busy}
+                  aria-label={'Status do lead de '+lead.name}
+                  onChange={event => void run(async()=>{
+                    await api.updateCommercialLead(lead.id,event.target.value as CommercialLead['status']);
+                    return 'Status do lead atualizado.';
+                  })}>
+                  <option value="NEW">Novo</option><option value="CONTACTED">Contatado</option>
+                  <option value="CONVERTED">Convertido</option><option value="ARCHIVED">Arquivado</option>
+                </select></td>
+              </tr>)}
+              {!leads.length && <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">Nenhum lead recebido.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section className="vz-module-card space-y-4 lg:col-span-2">
+        <h2 className="vz-module-title">Solicitações de pacotes de Créditos de IA</h2>
+        <p className="text-sm text-slate-600">Confirme o pagamento antes de ativar. A concessão entra como saldo extra e não expira.</p>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead><tr className="border-b text-xs uppercase text-slate-500">
+              <th className="px-3 py-2">Empresa</th><th className="px-3 py-2">Solicitante</th>
+              <th className="px-3 py-2">Pacote</th><th className="px-3 py-2">Recebido</th>
+              <th className="px-3 py-2">Status</th><th className="px-3 py-2">Ações</th>
+            </tr></thead>
+            <tbody className="divide-y">
+              {packageRequests.map(request=><tr key={request.id}>
+                <td className="px-3 py-3">{request.tenantSlug || request.tenantId}</td>
+                <td className="px-3 py-3">{request.requestedByName || '—'}</td>
+                <td className="px-3 py-3">+{new Intl.NumberFormat('pt-BR').format(request.credits)} · R$ {(request.priceCents/100).toLocaleString('pt-BR',{minimumFractionDigits:2})}</td>
+                <td className="px-3 py-3">{new Date(request.requestedAt).toLocaleString('pt-BR')}</td>
+                <td className="px-3 py-3">{request.status==='REQUESTED'?'Pendente':request.status==='ACTIVATED'?'Ativado':'Recusado'}</td>
+                <td className="px-3 py-3">{request.status==='REQUESTED'&&<div className="flex gap-2">
+                  <button type="button" className="underline" disabled={busy} onClick={()=>processPackageRequest(request,'ACTIVATE')}>Confirmar pagamento e ativar</button>
+                  <button type="button" className="underline" disabled={busy} onClick={()=>processPackageRequest(request,'REJECT')}>Recusar</button>
+                </div>}</td>
+              </tr>)}
+              {!packageRequests.length&&<tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">Nenhuma solicitação recebida.</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>}
   </main>;

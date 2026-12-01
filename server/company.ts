@@ -32,15 +32,17 @@ export async function isCompanyOpen(now = new Date()) {
 }
 export async function activeLimit(userId: string) { const setting=await one<{settings:Record<string,unknown>}>('SELECT settings FROM company_settings WHERE id=true'); const limit=Number(setting?.settings?.maxActivePerOperator||0); if(!limit)return true; const count=await one<{count:number}>(`SELECT count(*)::int AS count FROM conversations WHERE assigned_user_id=$1 AND status IN ('HUMAN_ACTIVE','WAITING_FOR_CUSTOMER')`,[userId]); return (count?.count||0)<limit; }
 export async function applyAutomation() {
-  const setting=await one<{settings:Record<string,unknown>}>('SELECT settings FROM company_settings WHERE id=true');
-  const hours=Number(setting?.settings?.autoCloseHours||0); if(!hours)return {closed:0,cleared:0};
-  const closed=await query<{id:string}>(`UPDATE conversations SET status='RESOLVED',resolved_at=now(),resolved_by='HUMAN',assigned_user_id=NULL
-    WHERE status IN ('HUMAN_ACTIVE','WAITING_FOR_CUSTOMER') AND last_message_at < now() - make_interval(hours => $1)`,[hours]);
-  for (const item of closed.rows) await audit('CONVERSATION_AUTO_CLOSED','CONVERSATION',undefined,item.id,{reason:'INACTIVITY',hours});
-  const cleared=await query<{id:string}>(`UPDATE conversations SET assigned_user_id=NULL
-    WHERE status='WAITING_FOR_HUMAN' AND assigned_user_id IS NOT NULL AND last_message_at < now() - make_interval(hours => $1)`,[hours]);
-  for (const item of cleared.rows) await audit('QUEUE_ASSIGNMENT_AUTO_CLEARED','CONVERSATION',undefined,item.id,{reason:'INACTIVITY',hours});
-  return {closed:closed.rowCount||0,cleared:cleared.rowCount||0};
+  return transaction(async () => {
+    const setting=await one<{settings:Record<string,unknown>}>('SELECT settings FROM company_settings WHERE id=true');
+    const hours=Number(setting?.settings?.autoCloseHours||0); if(!hours)return {closed:0,cleared:0};
+    const closed=await query<{id:string}>(`UPDATE conversations SET status='RESOLVED',resolved_at=now(),resolved_by='HUMAN',assigned_user_id=NULL
+      WHERE status IN ('HUMAN_ACTIVE','WAITING_FOR_CUSTOMER') AND last_message_at < now() - make_interval(hours => $1)`,[hours]);
+    for (const item of closed.rows) await audit('CONVERSATION_AUTO_CLOSED','CONVERSATION',undefined,item.id,{reason:'INACTIVITY',hours});
+    const cleared=await query<{id:string}>(`UPDATE conversations SET assigned_user_id=NULL
+      WHERE status='WAITING_FOR_HUMAN' AND assigned_user_id IS NOT NULL AND last_message_at < now() - make_interval(hours => $1)`,[hours]);
+    for (const item of cleared.rows) await audit('QUEUE_ASSIGNMENT_AUTO_CLEARED','CONVERSATION',undefined,item.id,{reason:'INACTIVITY',hours});
+    return {closed:closed.rowCount||0,cleared:cleared.rowCount||0};
+  });
 }
 
 export async function saveCompany(actor: User, data: Partial<CompanyConfig>) {
