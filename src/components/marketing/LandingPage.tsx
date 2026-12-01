@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, ArrowUp, Bot, Check, ChevronDown, Menu, MessageSquare, Palette, Send, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
 import { Modal } from '../layout/Modal';
+import { useLandingScroll } from './useLandingScroll';
 import './landing.css';
 
 type Plan = {
@@ -80,6 +81,7 @@ export function LandingPage() {
   const [plansLoading,setPlansLoading] = useState(true);
   const [plansError,setPlansError] = useState('');
   const site = useRef<HTMLDivElement>(null);
+  const scrollToSection = useLandingScroll();
   const menuButton = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [modal,setModal] = useState(false);
@@ -117,14 +119,14 @@ export function LandingPage() {
   useEffect(() => { void loadPlans(); }, []);
 
   useEffect(() => {
-    if (!('IntersectionObserver' in window)) return;
+    if (!('IntersectionObserver' in window) || CSS.supports('animation-timeline: view()')) return;
     const observer = new IntersectionObserver(entries => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         entry.target.setAttribute('data-visible', '');
         observer.unobserve(entry.target);
       }
-    }, { threshold: 0.12 });
+    }, { rootMargin: '0px 0px 48px' });
     site.current?.querySelectorAll('[data-reveal]:not([data-visible])').forEach(element => observer.observe(element));
     return () => observer.disconnect();
   }, [plansLoading, plans.length]);
@@ -159,7 +161,7 @@ export function LandingPage() {
     setLeadError('');
   }
 
-  return <div className="cd-site" ref={site} id="inicio">
+  return <div className="cd-site" ref={site} id="inicio" tabIndex={-1} onClick={scrollToSection}>
     <header className="cd-site-header" onKeyDown={event => {
       if (event.key === 'Escape' && menuOpen) {
         setMenuOpen(false);
@@ -201,15 +203,15 @@ export function LandingPage() {
       <div className="cd-mockup"><div className="cd-mockup-top"><i/><i/><i/><b>Central Humana</b></div><div className="cd-mockup-body"><aside><i/><i/><i/><i/></aside><div><small>ATENDIMENTO EM ANDAMENTO</small><h3>Como podemos ajudar?</h3><div className="cd-chat-line"/><div className="cd-chat-line short"/><div className="cd-chat-card"><Bot size={16}/> IA respondeu com base no catálogo</div></div></div></div>
     </section>
     <section className="cd-site-strip"><div data-reveal><strong>Menos espera.</strong><span>Respostas mais rápidas.</span></div><div data-reveal><strong>24/7 com IA.</strong><span>Humano quando importa.</span></div><div data-reveal><strong>Uma operação.</strong><span>Todos os setores conectados.</span></div></section>
-    <section id="recursos" className="cd-site-section">
+    <section id="recursos" className="cd-site-section" tabIndex={-1}>
       <div data-reveal><p className="cd-site-kicker">Tudo em um só lugar</p><h2>Uma plataforma que acompanha<br/>o ritmo da sua empresa.</h2></div>
       <div className="cd-feature-grid-light">{features.map(([title,description,Icon])=><article key={title} data-reveal><span><Icon size={20} aria-hidden="true" /></span><h3>{title}</h3><p>{description}</p></article>)}</div>
     </section>
-    <section id="como-funciona" className="cd-site-section cd-how">
+    <section id="como-funciona" className="cd-site-section cd-how" tabIndex={-1}>
       <div data-reveal><p className="cd-site-kicker">Como funciona</p><h2>Do primeiro acesso ao atendimento<br/>em poucos passos.</h2></div>
       <div className="cd-steps"><div data-reveal><b>01</b><h3>Crie sua empresa</h3><p>Personalize logo, cores, setores e equipe.</p></div><div data-reveal><b>02</b><h3>Conecte seu conhecimento</h3><p>Adicione documentos, produtos e canais.</p></div><div data-reveal><b>03</b><h3>Atenda e cresça</h3><p>IA e equipe trabalham juntas.</p></div></div>
     </section>
-    <section id="planos" className="cd-site-section">
+    <section id="planos" className="cd-site-section" tabIndex={-1}>
       <div data-reveal><p className="cd-site-kicker">Planos para cada momento</p><h2>Comece do seu jeito.</h2></div>
       <div className="cd-plans" aria-busy={plansLoading}>
         {plansLoading ? <p role="status">Carregando planos...</p> : plansError ?
@@ -247,7 +249,7 @@ export function LandingPage() {
         </div>
       </div>
     </section>
-    <section id="faq" className="cd-site-section cd-faq">
+    <section id="faq" className="cd-site-section cd-faq" tabIndex={-1}>
       <div data-reveal><p className="cd-site-kicker">Perguntas frequentes</p><h2>Você pergunta.<br/>A gente explica.</h2></div>
       {faqs.map(([question,answer])=><details className="cd-faq-item" key={question} name="cd-faq" data-reveal>
         <summary>{question}<ChevronDown size={18} aria-hidden="true" /></summary>
