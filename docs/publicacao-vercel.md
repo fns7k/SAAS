@@ -22,6 +22,8 @@ npm.cmd run db:authorize -- seu-email@empresa.com.br
 
 O primeiro comando de banco aplica as migrações pendentes em ordem, incluindo `018_marketing_plan_pricing.sql`, `019_ai_credit_packages.sql` e `021_openai_provider.sql`, e verifica o isolamento por linha do papel operacional. Execute-o antes do deploy e mantenha a tabela `schema_migrations` ao restaurar backups. O segundo autoriza uma **conta ativa da Vitazza** para o Painel Dev. Ambos podem ser repetidos. Retire as credenciais de migração e as variáveis de primeiro acesso da configuração de uso cotidiano depois do provisionamento.
 
+Para adicionar outro administrador do Painel Dev, entre como administrador da Vitazza e crie a conta em **Administração → Transferência & Entrega → Equipe e setores → Cadastrar colaborador**, com o perfil **Administrador**. Execute `npm.cmd run db:authorize -- novo-admin@empresa.com.br` com a conexão de produção. A pessoa entra com a nova conta em `/master`. O cadastro e a autorização ficam no PostgreSQL e têm efeito sem redeploy.
+
 ## 3. Configurar a Vercel
 
 No painel da Vercel, abra o projeto **circledesk**, conectado a `fns7k/SAAS`, com branch de produção **main**. Use **Vite**, **Node.js 24**, Build Command `npm run build` e Output Directory `dist`. Em **Settings → Environment Variables → Production**, configure os valores abaixo. Use Preview com banco, domínio e segredos próprios. Mudanças nas variáveis exigem um novo deploy. [Painel da Vercel](https://vercel.com/dashboard) · [Variáveis na Vercel](https://vercel.com/docs/environment-variables/managing-environment-variables)
