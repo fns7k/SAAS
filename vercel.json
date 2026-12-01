@@ -23,6 +23,7 @@
     { "source": "/api", "destination": "/api/dispatch" },
     { "source": "/api/:__route(.+)", "destination": "/api/dispatch" },
     { "source": "/login", "destination": "/index.html" },
+    { "source": "/login/:company", "destination": "/index.html" },
     { "source": "/tenant-login", "destination": "/index.html" },
     { "source": "/site", "destination": "/index.html" },
     { "source": "/master", "destination": "/index.html" },

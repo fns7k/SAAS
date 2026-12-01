@@ -70,6 +70,8 @@ Em **Deployments**, acompanhe o deploy do commit até **Ready**. Para conferir o
 3. Para domínio próprio, escolha um plano ativo com o recurso **Domínio próprio**, mantenha a assinatura ativa e salve `atendimento.vitazza.com.br` no campo **Domínio próprio**. Na zona `vitazza.com.br`, publique o TXT com nome `_vitazza.atendimento` e valor `vitazza-tenant=<tenant_id>`, copiando o valor completo mostrado no painel. Após a propagação, clique em **Verificar DNS** e confirme **Domínio verificado**.
 4. Entre no host da empresa em `/tenant-login` e configure nome, logo e cores em **Empresa**. Em `https://app.circledesk.com.br/login`, informe o identificador para conferir se o formulário abre no host correto.
 
+Compartilhe o link fixo `https://circledeskatendimento.vercel.app/login/<identificador>` com a equipe de cada empresa. Por exemplo, `/login/vitazza` abre o login da Vitazza. Se a empresa conectar um domínio próprio e verificá-lo, o mesmo link passa a levar ao novo host.
+
 ## 4. Ativar OpenAI e WhatsApp
 
 - **OpenAI**. Crie uma chave na [plataforma da OpenAI](https://platform.openai.com/api-keys) e salve-a como `OPENAI_API_KEY` nas variáveis de ambiente da Vercel. Opcionalmente, configure `OPENAI_MODEL_DEFAULT` (padrão `gpt-5-nano`). O roteamento automático usa `gpt-5-nano` no Essencial e `gpt-5-mini` no Profissional/Enterprise; cada empresa também pode selecionar um modelo na tela **Configuração da IA**. Faça o redeploy e teste a configuração.

@@ -6,11 +6,40 @@ import { Brand } from './Brand';
 import { useBrand } from './TenantBrand';
 import './workspace-login.css';
 
-export function WorkspaceLogin() {
+async function companyLoginUrl(company: string) {
+  const { host, localLogin, platformLoginUrl } = await api.getTenantAccess(company);
+  if (localLogin) return '/tenant-login';
+  if (platformLoginUrl) return platformLoginUrl;
+  if (!host) throw new Error('O endereço de acesso desta empresa está indisponível.');
+  const port = host.endsWith('.localhost') && location.port ? ':' + location.port : '';
+  return location.protocol + '//' + host + port + '/tenant-login';
+}
+
+const companyLookupError = (failure: unknown) =>
+  failure instanceof Error ? failure.message : 'Não foi possível localizar a empresa.';
+
+export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => { document.title = 'Entrar | Circle Desk'; }, []);
+
+  useEffect(() => {
+    if (!companyCode) return;
+    let active = true;
+    void (async () => {
+      try {
+        const company = decodeURIComponent(companyCode).toLowerCase();
+        if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(company))
+          throw new Error('O código da empresa neste link é inválido.');
+        const url = await companyLoginUrl(company);
+        if (active) location.replace(url);
+      } catch (failure) {
+        if (active) setError(failure instanceof URIError ? 'O código da empresa neste link é inválido.' : companyLookupError(failure));
+      }
+    })();
+    return () => { active = false; };
+  }, [companyCode]);
 
   async function findCompany(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -23,18 +52,9 @@ export function WorkspaceLogin() {
     setBusy(true);
     setError('');
     try {
-      const { host, localLogin, platformLoginUrl } = await api.getTenantAccess(company);
-      const directUrl = localLogin ? '/tenant-login' : platformLoginUrl;
-      if (directUrl) {
-        location.assign(directUrl);
-      } else if (host) {
-        const port = host.endsWith('.localhost') ? location.port : '';
-        location.assign(location.protocol + '//' + host + (port ? ':' + port : '') + '/tenant-login');
-      } else {
-        throw new Error('O endereço de acesso desta empresa está indisponível.');
-      }
+      location.assign(await companyLoginUrl(company));
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Não foi possível localizar a empresa.');
+      setError(companyLookupError(failure));
       setBusy(false);
     }
   }
@@ -42,15 +62,20 @@ export function WorkspaceLogin() {
   return <main className="cd-workspace-login">
     <section aria-labelledby="workspace-title">
       <div className="cd-workspace-brand"><img src="/studios-circle.svg" alt="" width="36" height="36" /> Circle Desk</div>
-      <h1 id="workspace-title">Encontre sua empresa</h1>
-      <p>Digite o código da sua empresa para abrir a tela de login da sua equipe.</p>
-      <form onSubmit={findCompany} aria-busy={busy}>
-        <label htmlFor="login-company">Empresa</label>
-        <input id="login-company" name="company" placeholder="Código da empresa" autoComplete="organization" required />
-        {error && <p className="vz-feedback" role="alert">{error}</p>}
-        <button type="submit" disabled={busy}>{busy ? 'Localizando…' : 'Continuar'} <ArrowRight size={17} aria-hidden="true" /></button>
-      </form>
-      <a href="/site">Conheça o Circle Desk</a>
+      <h1 id="workspace-title">{companyCode ? 'Acesso da empresa' : 'Encontre sua empresa'}</h1>
+      {companyCode ? <>
+        <p role={error ? 'alert' : 'status'}>{error || 'Abrindo a tela de login da sua equipe…'}</p>
+        {error && <a className="mt-4 inline-block" href="/login">Procurar empresa</a>}
+      </> : <>
+        <p>Digite o código da sua empresa para abrir a tela de login da sua equipe.</p>
+        <form onSubmit={findCompany} aria-busy={busy}>
+          <label htmlFor="login-company">Empresa</label>
+          <input id="login-company" name="company" placeholder="Código da empresa" autoComplete="organization" required />
+          {error && <p className="vz-feedback" role="alert">{error}</p>}
+          <button type="submit" disabled={busy}>{busy ? 'Localizando…' : 'Continuar'} <ArrowRight size={17} aria-hidden="true" /></button>
+        </form>
+        <a href="/site">Conheça o Circle Desk</a>
+      </>}
     </section>
     <footer>Studios Circle</footer>
   </main>;
