@@ -17,9 +17,9 @@ async function companyLoginUrl(company: string) {
 
 const companyLookupError = (failure: unknown) =>
   failure instanceof Error ? failure.message : 'Não foi possível localizar a empresa.';
+const companyCodePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => { document.title = 'Entrar | Circle Desk'; }, []);
@@ -30,7 +30,7 @@ export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
     void (async () => {
       try {
         const company = decodeURIComponent(companyCode).toLowerCase();
-        if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(company))
+        if (!companyCodePattern.test(company))
           throw new Error('O código da empresa neste link é inválido.');
         const url = await companyLoginUrl(company);
         if (active) location.replace(url);
@@ -41,22 +41,15 @@ export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
     return () => { active = false; };
   }, [companyCode]);
 
-  async function findCompany(event: FormEvent<HTMLFormElement>) {
+  function openCompanyLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const company = String(form.get('company') || '').trim().toLowerCase();
-    if (!company) {
-      setError('Informe o código da sua empresa.');
+    if (!companyCodePattern.test(company)) {
+      setError('Informe um código de empresa válido.');
       return;
     }
-    setBusy(true);
-    setError('');
-    try {
-      location.assign(await companyLoginUrl(company));
-    } catch (failure) {
-      setError(companyLookupError(failure));
-      setBusy(false);
-    }
+    location.assign('/login/' + company);
   }
 
   return <main className="cd-workspace-login">
@@ -68,11 +61,11 @@ export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
         {error && <a className="mt-4 inline-block" href="/login">Procurar empresa</a>}
       </> : <>
         <p>Digite o código da sua empresa para abrir a tela de login da sua equipe.</p>
-        <form onSubmit={findCompany} aria-busy={busy}>
+        <form onSubmit={openCompanyLink}>
           <label htmlFor="login-company">Empresa</label>
           <input id="login-company" name="company" placeholder="Código da empresa" autoComplete="organization" required />
           {error && <p className="vz-feedback" role="alert">{error}</p>}
-          <button type="submit" disabled={busy}>{busy ? 'Localizando…' : 'Continuar'} <ArrowRight size={17} aria-hidden="true" /></button>
+          <button type="submit">Continuar <ArrowRight size={17} aria-hidden="true" /></button>
         </form>
         <a href="/site">Conheça o Circle Desk</a>
       </>}
