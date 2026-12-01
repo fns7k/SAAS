@@ -1,25 +1,50 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, MapPin } from 'lucide-react';
+import { api } from '../../api/client';
 import hero from '../../assets/vitazza-folhas-1496t-vd.webp';
 import { Brand } from './Brand';
 import { useBrand } from './TenantBrand';
 import './workspace-login.css';
 
-export function LoginView({ busy, error, onSubmit }: {
-  busy: boolean;
-  error: string;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-}) {
-  const [visible, setVisible] = useState(false);
-  const { brand } = useBrand();
-  const EyeIcon = visible ? EyeOff : Eye;
+export function WorkspaceLogin() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
-  if (brand.slug === 'circle-desk') return <main className="cd-workspace-login">
+  useEffect(() => { document.title = 'Entrar | Circle Desk'; }, []);
+
+  async function findCompany(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const company = String(form.get('company') || '').trim().toLowerCase();
+    if (!company) {
+      setError('Informe o código da sua empresa.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const { host, localLogin, platformLoginUrl } = await api.getTenantAccess(company);
+      const directUrl = localLogin ? '/tenant-login' : platformLoginUrl;
+      if (directUrl) {
+        location.assign(directUrl);
+      } else if (host) {
+        const port = host.endsWith('.localhost') ? location.port : '';
+        location.assign(location.protocol + '//' + host + (port ? ':' + port : '') + '/tenant-login');
+      } else {
+        throw new Error('O endereço de acesso desta empresa está indisponível.');
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Não foi possível localizar a empresa.');
+      setBusy(false);
+    }
+  }
+
+  return <main className="cd-workspace-login">
     <section aria-labelledby="workspace-title">
       <div className="cd-workspace-brand"><img src="/circle-studios.svg" alt="" width="36" height="36" /> Circle Desk</div>
       <h1 id="workspace-title">Encontre sua empresa</h1>
       <p>Digite o código da sua empresa para abrir a tela de login da sua equipe.</p>
-      <form onSubmit={onSubmit} aria-busy={busy}>
+      <form onSubmit={findCompany} aria-busy={busy}>
         <label htmlFor="login-company">Empresa</label>
         <input id="login-company" name="company" placeholder="Código da empresa" autoComplete="organization" required />
         {error && <p className="vz-feedback" role="alert">{error}</p>}
@@ -29,6 +54,16 @@ export function LoginView({ busy, error, onSubmit }: {
     </section>
     <footer>Circle Studios</footer>
   </main>;
+}
+
+export function LoginView({ busy, error, onSubmit }: {
+  busy: boolean;
+  error: string;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  const { brand } = useBrand();
+  const EyeIcon = visible ? EyeOff : Eye;
 
   return <main className="vz-login">
     <section className="vz-login-content">

@@ -91,23 +91,6 @@ export default function App() {
     const form = new FormData(event.currentTarget);
     setBusy(true); setError('');
     try {
-      const company = String(form.get('company') || '').trim().toLowerCase();
-      if (location.pathname === '/login' && company) {
-        const response = await fetch('/api/v1/public/tenants/' + encodeURIComponent(company) + '/access');
-        const data = await response.json();
-        if (response.ok && data.localLogin === true) {
-          location.assign('/tenant-login');
-          return;
-        }
-        if (response.ok && data.platformLoginUrl) {
-          location.assign(data.platformLoginUrl);
-          return;
-        }
-        if (!response.ok || !data.host) throw new Error(data.error || 'Não foi possível localizar essa empresa.');
-        const target = data.host + (data.host.endsWith('.localhost') && location.port ? ':' + location.port : '');
-        location.assign(location.protocol + '//' + target + '/tenant-login');
-        return;
-      }
       setUser((await api.login(String(form.get('email')), String(form.get('password')))).user);
     }
     catch (err) { setError(err instanceof Error ? err.message : String(err)); }

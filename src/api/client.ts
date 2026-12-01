@@ -72,6 +72,8 @@ export type CommercialLead = {
 };
 
 export const api = {
+  getTenantAccess: (slug: string) => request<{ host: string | null; localLogin: boolean; platformLoginUrl: string | null }>(
+    '/public/tenants/' + encodeURIComponent(slug) + '/access'),
   login: (email: string, password: string) => request<{ user: User }>('/auth/login', write({ email, password })),
   logout: () => request<{ success: boolean }>('/auth/logout', write({})),
   me: () => request<User>('/auth/me'),

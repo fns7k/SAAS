@@ -14,9 +14,7 @@ export function TenantBrand({ children, embedded }: { children: ReactNode; embed
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const centralLogin = !embedded && location.pathname === '/login';
-    const generic: Branding = { id: 'platform', slug: 'circle-desk', name: 'Circle Desk', logoUrl: null, faviconUrl: null, primaryColor: '#2563eb', secondaryColor: '#1d4ed8', privacyUrl: null, theme: 'light' };
-    const result = centralLogin ? Promise.resolve(generic) : embedded ? api.getWidgetConfig().then(config => config.branding) : api.getBranding();
+    const result = embedded ? api.getWidgetConfig().then(config => config.branding) : api.getBranding();
     result.then(updateBrand).catch((failure: Error) => setError(failure.message));
   }, [embedded]);
 

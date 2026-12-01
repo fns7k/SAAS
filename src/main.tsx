@@ -6,6 +6,7 @@ import '@fontsource-variable/plus-jakarta-sans';
 import './index.css';
 import { WidgetSimulator } from './components/widget/WidgetSimulator';
 import { TenantBrand } from './components/layout/TenantBrand';
+import { WorkspaceLogin } from './components/layout/LoginView';
 import { LandingPage } from './components/marketing/LandingPage';
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -65,8 +66,9 @@ window.addEventListener('unhandledrejection', event => {
 });
 
 const embedded = location.pathname === '/widget';
+const workspaceLogin = /^\/login\/?$/.test(location.pathname);
 const marketingHost = location.hostname === 'circledeskatendimento.vercel.app';
 const marketing = location.pathname === '/site' || (marketingHost && location.pathname === '/');
-createRoot(rootElement).render(<AppErrorBoundary>{marketing ? <LandingPage /> : <TenantBrand embedded={embedded}>
+createRoot(rootElement).render(<AppErrorBoundary>{marketing ? <LandingPage /> : workspaceLogin ? <WorkspaceLogin /> : <TenantBrand embedded={embedded}>
   {embedded ? <WidgetSimulator embedded /> : <App />}
 </TenantBrand>}</AppErrorBoundary>);
