@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Conversation, Department } from '../../types';
 import { CsvImportPanel } from '../imports/CsvImportPanel';
+import { integrationApiScopes, integrationProductsPath } from '../../../shared/integrationApi';
+import { phoneNumberPattern } from '../../../shared/phone';
 
 const webhookEvents = [
   'CONVERSATION_CREATED','CONVERSATION_HANDOFF_TRIGGERED','CONVERSATION_STATUS_CHANGED',
@@ -262,7 +264,7 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
     </>}
 
     {module.id === 'calls' && <form onSubmit={create} className={classes}>
-      <label className="text-xs font-semibold text-[#5d7065]">Telefone<input name="phone" type="tel" inputMode="tel" pattern="\\+?[0-9]{8,20}" placeholder="+5511999999999" className={input} required /></label>
+      <label className="text-xs font-semibold text-[#5d7065]">Telefone<input name="phone" type="tel" inputMode="tel" pattern={phoneNumberPattern} placeholder="+5511999999999" className={input} required /></label>
       <label className="text-xs font-semibold text-[#5d7065]">Direção<select name="direction" className={input}><option value="OUTBOUND">Saída</option><option value="INBOUND">Entrada</option></select></label>
       <label className="text-xs font-semibold text-[#5d7065]">Conversa (opcional)<select name="conversationId" className={input}><option value="">Sem conversa vinculada</option>{lookups.conversations.map(item => <option key={item.id} value={uuid(item.id)}>{item.contactName} · {item.id}</option>)}</select></label>
       <label className="text-xs font-semibold text-[#5d7065]">Contato (opcional)<select name="contactId" className={input}><option value="">Sem contato vinculado</option>{lookups.contacts.map(item => <option key={String(item.id)} value={String(item.id)}>{format(item.name)}</option>)}</select></label>
@@ -317,7 +319,8 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
       <label className="text-xs font-semibold text-[#5d7065]">Expiração (opcional)<input name="expiresAt" type="datetime-local" className={input} /></label>
       <fieldset className="grid gap-2 sm:col-span-2 sm:grid-cols-2">
         <legend className="mb-2 text-xs font-semibold text-[#5d7065]">Escopos</legend>
-        {['contacts.read','conversations.read','messages.write','products.read'].map(scope => <label key={scope} className="flex items-center gap-2 text-xs"><input type="checkbox" name="scopes" value={scope} />{scope}</label>)}
+        {integrationApiScopes.map(scope => <label key={scope} className="flex items-center gap-2 text-xs"><input type="checkbox" name="scopes" value={scope} />{scope}</label>)}
+        <p className="text-xs text-[#5d7065] sm:col-span-2">Bearer disponível para <code>GET /api/v1{integrationProductsPath}</code>.</p>
       </fieldset>
       <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Criar chave</button>
     </form>}

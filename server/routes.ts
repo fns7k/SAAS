@@ -1,6 +1,8 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
+import { integrationApiScopes, integrationProductsPath } from '../shared/integrationApi.js';
+import { phoneNumberRegex } from '../shared/phone.js';
 import { cookieToken, currentUser, HttpError, login, logout, passwordHash, requireStaff, userColumns } from './auth.js';
 import { audit, getAIConfig, one, query, rows, tenantId, transaction, vitazzaTenantId, withoutTenant } from './db.js';
 import * as conversations from './conversations.js';
@@ -202,13 +204,57 @@ apiRouter.post('/webhooks/:id/test',route(async(req,res)=>{
   await audit('WEBHOOK_TESTED','WEBHOOK',actor,id,{status:result.status,responseCode:result.responseCode});
   res.json(result);
 }));
-apiRouter.post('/api-keys',route(async(req,res)=>{const actor=await requirePermission(req,'integrations.write');const d=json(z.object({label:trim(100),scopes:z.array(z.enum(['contacts.read','conversations.read','messages.write','products.read'])).min(1),expiresAt:z.iso.datetime().optional()}),req);const token='vza_'+randomBytes(32).toString('base64url');const prefix=token.slice(0,10);const row=await one(`INSERT INTO integration_api_keys(label,token_hash,token_prefix,scopes,expires_at,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,label,token_prefix AS "tokenPrefix",scopes,expires_at AS "expiresAt",created_at AS "createdAt"`,[d.label,createHash('sha256').update(token).digest('hex'),prefix,d.scopes,d.expiresAt||null,actor.id]);await audit('API_KEY_CREATED','API_KEY',actor,row?.id,{scopes:d.scopes});res.status(201).json({...row,token});}));
+apiRouter.post(['/api-keys','/workspace/api-keys'],route(async (req,res) => {
+  const actor = await requirePermission(req,'integrations.write');
+  const data = json(z.object({
+    label:trim(100),
+    scopes:z.array(z.enum(integrationApiScopes,{error:'Escopo não disponível. Use products.read.'})).min(1),
+    expiresAt:z.iso.datetime().optional(),
+  }),req);
+  const token = 'vza_' + randomBytes(32).toString('base64url');
+  const row = await one(`INSERT INTO integration_api_keys(label,token_hash,token_prefix,scopes,expires_at,created_by)
+    VALUES($1,$2,$3,$4,$5,$6) RETURNING id,label,token_prefix AS "tokenPrefix",scopes,
+    expires_at AS "expiresAt",created_at AS "createdAt"`,
+  [data.label,createHash('sha256').update(token).digest('hex'),token.slice(0,10),data.scopes,data.expiresAt ?? null,actor.id]);
+  await audit('API_KEY_CREATED','API_KEY',actor,row?.id,{scopes:data.scopes});
+  res.status(201).json({...row,token});
+}));
 apiRouter.get('/api-keys',route(async(req,res)=>{await requirePermission(req,'integrations.read');res.json(await rows(`SELECT id,label,token_prefix AS "tokenPrefix",scopes,expires_at AS "expiresAt",revoked_at AS "revokedAt",created_at AS "createdAt" FROM integration_api_keys ORDER BY created_at DESC`));}));
 apiRouter.delete('/api-keys/:id',route(async(req,res)=>{const actor=await requirePermission(req,'integrations.write');const id=uuid.parse(req.params.id);const result=await query(`UPDATE integration_api_keys SET revoked_at=coalesce(revoked_at,now()) WHERE id=$1`,[id]);if(!result.rowCount)throw new HttpError(404,'Chave não encontrada.');await audit('API_KEY_REVOKED','API_KEY',actor,id);res.json({success:true});}));
 apiRouter.get('/agents/gallery',route(async(req,res)=>{await requireStaff(req);res.json(await rows(`SELECT id,name,description,configuration,enabled,updated_at AS "updatedAt" FROM agent_gallery ORDER BY name`));}));
 apiRouter.post('/agents/gallery/:id/enable',route(async(req,res)=>{const actor=await requirePermission(req,'company.write');const id=uuid.parse(req.params.id);const enabled=json(z.object({enabled:z.boolean()}),req).enabled;const row=await one(`UPDATE agent_gallery SET enabled=$1,updated_at=now() WHERE id=$2 RETURNING id,name,enabled`,[enabled,id]);if(!row)throw new HttpError(404,'Agente não encontrado.');await audit('AGENT_GALLERY_UPDATED','AGENT',actor,id,{enabled});res.json(row);}));
-apiRouter.get('/api/docs',route(async(req,res)=>{await requireStaff(req);res.json({baseUrl:'/api/v1',authentication:'Cookie de sessão da equipe. Chaves de integração são armazenadas com hash e devem ser enviadas como Bearer.',endpoints:[{method:'GET',path:'/health'},{method:'GET',path:'/conversations'},{method:'POST',path:'/conversations/:id/messages'},{method:'GET',path:'/products'},{method:'POST',path:'/knowledge/search'}]});}));
-apiRouter.get('/integration-api/products',route(async(req,res)=>{const bearer=/^Bearer\s+(vza_[A-Za-z0-9_-]+)$/.exec(req.get('Authorization')||'')?.[1];if(!bearer)throw new HttpError(401,'Token de integração obrigatório.');const hash=createHash('sha256').update(bearer).digest('hex');const key=await one<{id:string;scopes:string[]}>(`SELECT id,scopes FROM integration_api_keys WHERE token_hash=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())`,[hash]);if(!key||!key.scopes.includes('products.read'))throw new HttpError(403,'Token inválido ou sem escopo de produtos.');const products=await rows(`SELECT sku,name,description,material,capacity,dimensions FROM products WHERE active ORDER BY name LIMIT 500`);await audit('API_KEY_USED','API_KEY',undefined,key.id,{scope:'products.read'});res.json(products);}));
+apiRouter.get('/api/docs',route(async (req,res) => {
+  await requireStaff(req);
+  res.json({
+    baseUrl:'/api/v1',
+    authentication:'Use cookie de sessão nas rotas da equipe e Bearer na rota de integração.',
+    integrationScopes:integrationApiScopes,
+    endpoints:[
+      {method:'GET',path:'/health'},{method:'GET',path:'/conversations'},
+      {method:'POST',path:'/conversations/:id/messages'},{method:'GET',path:'/products'},
+      {method:'POST',path:'/knowledge/search'},
+      {method:'GET',path:integrationProductsPath,authentication:'Bearer',scope:integrationApiScopes[0]},
+    ],
+  });
+}));
+apiRouter.get(integrationProductsPath,route(async (req,res) => {
+  const bearer = /^Bearer\s+(vza_[A-Za-z0-9_-]+)$/i.exec(req.get('Authorization') ?? '')?.[1];
+  if (!bearer) throw new HttpError(401,'Informe um token de integração no cabeçalho Authorization: Bearer.');
+  const tenant = tenantId();
+  const hash = createHash('sha256').update(bearer).digest('hex');
+  const key = await one<{id:string;scopes:string[]}>(`SELECT id,scopes FROM integration_api_keys
+    WHERE tenant_id=$1 AND token_hash=$2 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())`,[tenant,hash]);
+  if (!key) throw new HttpError(403,'Token de integração inválido, expirado ou revogado.');
+  const [scope] = integrationApiScopes;
+  if (!key.scopes.includes(scope)) throw new HttpError(403,'O token não possui o escopo products.read.');
+  const products = await rows(`SELECT sku,name,description,material,capacity,dimensions FROM products
+    WHERE tenant_id=$1 AND is_active ORDER BY name LIMIT 500`,[tenant]);
+  await audit('API_KEY_USED','API_KEY',undefined,key.id,{scope});
+  res.json(products);
+}));
+apiRouter.use('/integration-api', (_req,res) => {
+  res.status(404).json({error:'Recurso da API de integração não disponível. Consulte a documentação.'});
+});
 
 // Operational modules share a strict table allowlist. Every write is scoped to
 // managers and emits an audit event; clients never choose SQL identifiers.
@@ -262,7 +308,7 @@ apiRouter.post('/workspace/:module', route(async (req, res) => {
     const data = json(z.object({ conversationId: uuid, title: trim(255), description: z.string().max(8000).default(''), priority: z.enum(['LOW','NORMAL','HIGH','URGENT']).default('NORMAL'), department: trim(100), assignedUserId: uuid.nullish() }), req);
     const row = await transaction(async () => { const c = await conversations.getConversation(data.conversationId); if (actor.role === 'AGENT' && c.department !== actor.department && c.assignedUserId !== actor.id) throw new HttpError(403,'Conversa fora da sua fila.'); const t = await one(`INSERT INTO conversation_tickets(conversation_id,title,description,priority,department,assigned_user_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`, [c.id.replace('conv-',''),data.title,data.description,data.priority,data.department,data.assignedUserId || null,actor.id]); await query(`INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'CREATED')`,[t?.id,actor.id]); await audit('TICKET_CREATED','TICKET',actor,t?.id); return t; }); return res.status(201).json(row);
   }
-  if (moduleName === 'calls') { const data=json(z.object({conversationId:z.string().optional(),contactId:uuid.nullish(),phone:z.string().regex(/^\+?[0-9]{8,20}$/),direction:z.enum(['INBOUND','OUTBOUND']).default('OUTBOUND')}),req); const saved=await one<{id:string}>(`INSERT INTO phone_calls(conversation_id,contact_id,direction,status,created_by) VALUES($1,$2,$3,'REQUESTED',$4) RETURNING id`,[data.conversationId?.replace(/^conv-/,'')||null,data.contactId||null,data.direction,actor.id]); await audit('CALL_REQUESTED','PHONE_CALL',actor,saved?.id); try { const result=await requestPhoneCall(data.phone,data.direction); const call=await one(`UPDATE phone_calls SET status=$2,provider_call_id=$3,started_at=now() WHERE id=$1 RETURNING *`,[saved?.id,result.status||'QUEUED',result.id]); return res.status(201).json(call); } catch(error) { await query(`UPDATE phone_calls SET status='FAILED',details=$2 WHERE id=$1`,[saved?.id,{error:error instanceof Error?error.message:'Falha'}]); throw error; } }
+  if (moduleName === 'calls') { const data=json(z.object({conversationId:z.string().optional(),contactId:uuid.nullish(),phone:z.string().regex(phoneNumberRegex),direction:z.enum(['INBOUND','OUTBOUND']).default('OUTBOUND')}),req); const saved=await one<{id:string}>(`INSERT INTO phone_calls(conversation_id,contact_id,direction,status,created_by) VALUES($1,$2,$3,'REQUESTED',$4) RETURNING id`,[data.conversationId?.replace(/^conv-/,'')||null,data.contactId||null,data.direction,actor.id]); await audit('CALL_REQUESTED','PHONE_CALL',actor,saved?.id); try { const result=await requestPhoneCall(data.phone,data.direction); const call=await one(`UPDATE phone_calls SET status=$2,provider_call_id=$3,started_at=now() WHERE id=$1 RETURNING *`,[saved?.id,result.status||'QUEUED',result.id]); return res.status(201).json(call); } catch(error) { await query(`UPDATE phone_calls SET status='FAILED',details=$2 WHERE id=$1`,[saved?.id,{error:error instanceof Error?error.message:'Falha'}]); throw error; } }
   if (moduleName === 'webhooks') {
     const data=json(z.object({name:trim(120),url:z.url({protocol:/^https$/}),secret:trim(200),
         events:z.array(z.union([z.enum(webhookEventTypes),z.literal('*')])).min(1).max(30)}),req);
@@ -272,7 +318,6 @@ apiRouter.post('/workspace/:module', route(async (req, res) => {
     await audit('WEBHOOK_CREATED','WEBHOOK',actor,row?.id);
     return res.status(201).json(row);
   }
-  if (moduleName === 'api-keys') { const d=json(z.object({label:trim(100),scopes:z.array(z.enum(['contacts.read','conversations.read','messages.write'])).min(1)}),req);const token='vza_'+randomBytes(32).toString('base64url');const row=await one(`INSERT INTO integration_api_keys(label,token_hash,token_prefix,scopes,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,label,token_prefix AS "tokenPrefix",scopes`,[d.label,createHash('sha256').update(token).digest('hex'),token.slice(0,10),d.scopes,actor.id]);await audit('API_KEY_CREATED','API_KEY',actor,row?.id,{scopes:d.scopes});return res.status(201).json({...row,token}); }
   if (moduleName === 'skills') { const d=json(z.object({userId:uuid,skill:trim(80)}),req); const row=await one(`INSERT INTO operator_skills(user_id,skill) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING *`,[d.userId,d.skill]); await audit('OPERATOR_SKILL_ADDED','USER',actor,d.userId,{skill:d.skill}); return res.status(201).json(row||{...d}); }
   if (moduleName === 'campaigns') {
     const data = json(z.object({ name:trim(120), templateId:uuid.nullish(), walletId:uuid.nullish(), tagId:uuid.nullish(),

@@ -13,7 +13,10 @@ import vercelDispatch from '../api/dispatch';
 import { provisionAdmin } from '../server/auth';
 import { AICreditsExhausted, chargeAIRequest } from '../server/ai-credits';
 import { enforceGrounding, resolveAIModel } from '../server/openai';
-import { closeDatabase, initializeDatabase, query, withTenant } from '../server/db';
+import { closeDatabase, initializeDatabase, query, vitazzaTenantId, withTenant } from '../server/db';
+import { validateWebhookUrl } from '../server/webhooks';
+import { integrationApiScopes, integrationProductsPath } from '../shared/integrationApi';
+import { phoneNumberPattern } from '../shared/phone';
 import type { AIConfiguration, Conversation, Delivery, KnowledgeDocument, Product, ReportMetrics, User, WidgetCase } from '../server/types';
 import { DRIVE_COLLOR_IMAGE_BY_SKU, DRIVE_IMAGE_BY_MODEL, resolveProductImageUrl } from '../src/data/driveProductImages';
 import { folderProductGroups } from '../src/data/folderProductGroups';
@@ -24,6 +27,16 @@ if (process.env.TEST_OPENAI === 'true' && !process.env.OPENAI_API_KEY)
   throw new Error('Configure OPENAI_API_KEY para o teste real solicitado.');
 
 async function run() {
+  const phoneFieldPattern = new RegExp('^(?:' + phoneNumberPattern + ')$','v');
+  assert.equal(phoneFieldPattern.test('+5511999999999'),true);
+  assert.equal(phoneFieldPattern.test('5511999999999'),true);
+  assert.equal(phoneFieldPattern.test('++5511999999999'),false);
+  assert.equal(phoneFieldPattern.test('5512'),false);
+  assert.equal((await validateWebhookUrl('https://104.20.23.154')).hostname,'104.20.23.154');
+  assert.equal((await validateWebhookUrl('https://[2606:4700::6810:84e5]')).hostname,'[2606:4700::6810:84e5]');
+  for (const url of ['https://127.0.0.1','https://10.0.0.1','https://[::1]','https://[fc00::1]','https://[::ffff:7f00:1]']) {
+    await assert.rejects(validateWebhookUrl(url),/HTTPS públicos/);
+  }
   const parsedCsv = parseCsv('\uFEFFNome;Email;Observação\r\n"Maria; Silva";maria@example.test;"Texto com ""aspas"""\r\n');
   assert.deepEqual(parsedCsv.headers,['Nome','Email','Observação']);
   assert.deepEqual(parsedCsv.rows,[['Maria; Silva','maria@example.test','Texto com "aspas"']]);
@@ -158,8 +171,33 @@ async function run() {
     const channelStatus=(await call<{channel:string;active:number;total:number}[]>('/channel-status',200,staff)).data;
     assert.deepEqual(channelStatus.map(item=>item.channel),['WHATSAPP','MESSENGER','INSTAGRAM','TELEGRAM','EMAIL','WIDGET']);
     const account=(await call<{name:string;id:string}>('/account',200,staff)).data;assert.ok(account.name&&account.id);
-    const apiKey=(await call<{id:string;token:string;tokenPrefix:string}>('/api-keys',201,{...staff,body:{label:'Integração teste',scopes:['conversations.read']}})).data;
+    const apiKey=(await call<{id:string;token:string;tokenPrefix:string}>('/api-keys',201,{...staff,body:{label:'Integração teste',scopes:integrationApiScopes}})).data;
     assert.ok(apiKey.token.startsWith('vza_'));assert.ok(apiKey.tokenPrefix);
+    const bearer = {authorization:'Bearer ' + apiKey.token};
+    const unsupportedKey = {label:'Escopo inexistente',scopes:['conversations.read']};
+    await call('/api-keys',400,{...staff,body:unsupportedKey});
+    await call('/workspace/api-keys',400,{...staff,body:unsupportedKey});
+    await call(integrationProductsPath,401);
+    await call('/integration-api/conversations',404,bearer);
+    const legacyKey = (await call<{id:string;token:string}>('/workspace/api-keys',201,{...staff,body:{
+      label:'Chave legada',scopes:integrationApiScopes,
+    }})).data;
+    await withTenant(vitazzaTenantId,() => query('UPDATE integration_api_keys SET scopes=$1 WHERE id=$2',[['conversations.read'],legacyKey.id]));
+    const missingScope = await call<{error:string}>(integrationProductsPath,403,{authorization:'Bearer ' + legacyKey.token});
+    assert.match(missingScope.data.error,/escopo products.read/);
+    const docs = (await call<{integrationScopes:string[];endpoints:{path:string;authentication?:string}[]}>('/api/docs',200,staff)).data;
+    assert.deepEqual(docs.integrationScopes,integrationApiScopes);
+    assert.ok(docs.endpoints.some(item=>item.path===integrationProductsPath && item.authentication==='Bearer'));
+    const oldPhoneProvider = process.env.PHONE_PROVIDER_URL;
+    delete process.env.PHONE_PROVIDER_URL;
+    try {
+      const phoneResponse = await call<{error:string}>('/workspace/calls',503,{...staff,body:{phone:'+5511999999999'}});
+      assert.match(phoneResponse.data.error,/Provedor telefônico não configurado/);
+      await call('/workspace/calls',400,{...staff,body:{phone:'5512'}});
+      assert.ok((await call<{status:string}[]>('/workspace/calls',200,staff)).data.some(item=>item.status==='FAILED'));
+    } finally {
+      if (oldPhoneProvider !== undefined) process.env.PHONE_PROVIDER_URL = oldPhoneProvider;
+    }
     assert.ok((await call<Record<string,unknown>[]>('/agents/gallery',200,staff)).data.length>=2);
     assert.ok((await call<{baseUrl:string}>('/api/docs',200,staff)).data.baseUrl==='/api/v1');
     assert.deepEqual((await call<Conversation[]>('/conversations',200,staff)).data,[]);
@@ -269,6 +307,9 @@ async function run() {
       {...staff,body:productRows.slice(0,2)})).data;
     assert.deepEqual(productImport,{created:1,updated:1,skipped:0});
     assert.equal((await call<Product>('/products/BULK-1',200,staff)).data.isActive,false);
+    const integrationProducts = (await call<{sku:string}[]>(integrationProductsPath,200,bearer)).data;
+    assert.ok(integrationProducts.some(item=>item.sku==='TST-2026'));
+    assert.ok(!integrationProducts.some(item=>item.sku==='BULK-1'));
     assert.equal(product.imageUrl, customPhoto);
     await call('/products',409,{ ...staff, body: productBody });
     const updates = { ...productBody, availability: 'Sob encomenda' };
@@ -554,6 +595,10 @@ async function run() {
     const second = (await call<{id:string;subdomain:string}>('/master/tenants',201,{ ...staff, body:newTenant })).data;
     assert.equal(second.subdomain,'oficina.circleatendimento.com.br');
     const secondaryHost = { host:second.subdomain };
+    const foreignKey = await call<{error:string}>(integrationProductsPath,403,{...bearer,...secondaryHost});
+    assert.match(foreignKey.data.error,/inválido, expirado ou revogado/);
+    await call('/api-keys/'+apiKey.id,200,{...staff,method:'DELETE'});
+    await call(integrationProductsPath,403,bearer);
     await call('/branding',404,{ host:'dominio-desconhecido.test' });
     for (const host of ['circleatendimento.com.br','app.circleatendimento.com.br','circleatendimento.vercel.app','circledeskatendimento.vercel.app']) {
       const brand = await call<{name:string}>('/branding',200,{ host });
