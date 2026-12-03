@@ -26,6 +26,65 @@ export function useEntrance(ref: RefObject<HTMLElement | null>, selector: string
   }, [ref, selector, revision, enabled]);
 }
 
+export function usePanelTransition(ref: RefObject<HTMLElement | null>, revision?: unknown) {
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const media = gsap.matchMedia();
+    media.add(motionPreference, () => {
+      const page = root.querySelector('.vz-page-content');
+      if (!page) return;
+      const transition = gsap.fromTo(page, { autoAlpha: 0.72, y: 10 }, {
+        autoAlpha: 1, y: 0, duration: 0.36, ease: 'power3.out',
+        clearProps: 'opacity,visibility,transform',
+      });
+      return () => transition.kill();
+    });
+    return () => media.revert();
+  }, [ref, revision]);
+}
+
+export function usePanelScrollMotion(ref: RefObject<HTMLElement | null>, revision?: unknown) {
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const media = gsap.matchMedia();
+    media.add(motionPreference, () => {
+      const progress = gsap.quickTo(root, '--vz-scroll-progress', { duration: 0.2, ease: 'power2.out' });
+      const hero = root.querySelector<HTMLElement>('.vz-inbox-hero img');
+      const parallax = hero
+        ? gsap.quickSetter(hero, '--vz-hero-parallax', 'px')
+        : undefined;
+      const update = () => {
+        const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+        progress(maxScroll > 0 ? gsap.utils.clamp(0, 1, window.scrollY / maxScroll) : 0);
+        if (hero && parallax) {
+          const heroTop = hero.parentElement?.getBoundingClientRect().top ?? 0;
+          parallax(gsap.utils.clamp(-5, 5, -heroTop * 0.035));
+        }
+      };
+      const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+      resize?.observe(root);
+      window.addEventListener('scroll', update, { passive: true });
+      window.addEventListener('resize', update);
+      update();
+
+      return () => {
+        window.removeEventListener('scroll', update);
+        window.removeEventListener('resize', update);
+        resize?.disconnect();
+        gsap.killTweensOf(root, '--vz-scroll-progress');
+        root.style.removeProperty('--vz-scroll-progress');
+        if (hero) {
+          gsap.killTweensOf(hero, '--vz-hero-parallax');
+          hero.style.removeProperty('--vz-hero-parallax');
+        }
+      };
+    });
+    return () => media.revert();
+  }, [ref, revision]);
+}
+
 function enterViewport(targets: Element[]) {
   return enter(targets, { duration: 0.42, stagger: Math.min(0.055, 0.22 / targets.length) });
 }

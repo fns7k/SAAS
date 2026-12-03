@@ -22,6 +22,11 @@ button:disabled { cursor: not-allowed; }
 ::selection { color: #14372a; background: #caebd4; }
 
 .vz-shell { min-height: 100dvh; display: grid; grid-template-columns: 238px minmax(0, 1fr); }
+.vz-shell::before {
+  content: ''; position: fixed; z-index: 40; inset: 0 0 auto; height: 2px; pointer-events: none;
+  background: linear-gradient(90deg, var(--vz-green), #a1ddb7);
+  transform: scaleX(var(--vz-scroll-progress, 0)); transform-origin: left center;
+}
 .vz-skip {
   position: fixed; top: 8px; left: 12px; z-index: 50;
   transform: translateY(-150%); border-radius: 8px; background: white; padding: 10px 14px;
@@ -185,7 +190,8 @@ button:disabled { cursor: not-allowed; }
 }
 .vz-inbox-hero img {
   position: absolute; top: 50%; right: clamp(0px, 3vw, 54px); width: min(43%, 410px); height: auto;
-  transform: translateY(-52%); pointer-events: none; filter: drop-shadow(0 12px 13px #08291d6b);
+  transform: translate3d(0, calc(-52% + var(--vz-hero-parallax, 0px)), 0);
+  pointer-events: none; filter: drop-shadow(0 12px 13px #08291d6b);
 }
 .vz-inbox-hero::before {
   content: ''; position: absolute; z-index: -1; inset: 0; pointer-events: none;
@@ -395,6 +401,7 @@ body:has(.vz-drawer[open]) { overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .vz-shell::before { display: none; }
 }
 
 .vz-tenant-login-brand {

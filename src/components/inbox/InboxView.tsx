@@ -58,7 +58,11 @@ function EmptyChat({ loading, failed, retry }: { loading: boolean; failed: boole
 
 export function InboxView({ currentUser, users, pollMs }: { currentUser: User; users: User[]; pollMs: number }) {
   const inbox = useRef<HTMLElement>(null);
-  useViewportEntrance(inbox, '.vit-inbox-message');
+  useViewportEntrance(inbox, [
+    '.vit-inbox-message', '.vit-inbox-list > li', '.vit-inbox-chat-header',
+    '.vit-inbox-case-profile', '.vit-inbox-case-group', '.vit-inbox-empty-art',
+    '.vit-inbox-composer', '.vit-inbox-note',
+  ].join(','));
   const [list, setList] = useState<Conversation[]>([]);
   const [filter, setFilter] = useState('ALL');
   const [search, setSearch] = useState('');

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useEntrance } from '../../animations';
+import { useEntrance, useViewportEntrance } from '../../animations';
 import { api, type AICreditPackageRequest, type CommercialLead, type PlanFeatures, type PlanRecord, type TenantRecord } from '../../api/client';
 import { getAICreditPackage } from '../../../shared/aiCreditPackages';
 
@@ -26,7 +26,8 @@ function leadInterest(lead:CommercialLead) {
 
 export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
   const panel = useRef<HTMLElement>(null);
-  useEntrance(panel, ':scope > header, :scope > section');
+  useEntrance(panel, ':scope > header');
+  useViewportEntrance(panel, ':scope > section');
   const [tenants,setTenants] = useState<TenantRecord[]>([]);
   const [plans,setPlans] = useState<PlanRecord[]>([]);
   const [leads,setLeads] = useState<CommercialLead[]>([]);
