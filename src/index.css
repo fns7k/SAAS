@@ -41,7 +41,7 @@ button:disabled { cursor: not-allowed; }
 .vz-brand { display: grid; justify-items: start; gap: 5px; }
 .vz-brand img { display: block; width: 142px; height: auto; }
 .vz-brand small { padding-left: 4px; color: #aac0b3; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; }
-.vz-nav { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #426354 transparent; }
+.vz-nav { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: #426354 transparent; }
 .vz-nav-group + .vz-nav-group { margin-top: 18px; }
 .vz-nav-section-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; margin: 0 0 5px; padding: 5px 10px; border: 0; background: transparent; color: #a2b7ad; font-size: 10px; font-weight: 700; text-align: left; text-transform: uppercase; letter-spacing: .105em; }
 .vz-nav-section-toggle svg { transition: transform var(--vz-motion-base) var(--vz-motion-ease); }
@@ -53,7 +53,7 @@ button:disabled { cursor: not-allowed; }
   transition: background-color var(--vz-motion-fast) ease, color var(--vz-motion-fast) ease, transform var(--vz-motion-fast) var(--vz-motion-ease);
 }
 .vz-nav-group button > svg { flex: none; color: #9fb8a9; }
-.vz-nav-group button:hover { background-color: #ffffff0c; color: white; }
+.vz-nav-group button:hover { background-color: #ffffff0c; color: white; transform: translateX(2px); }
 .vz-nav-group button[aria-current="page"] {
   border-color: #416a55; background: #2e4b3d; color: #f4fff7; font-weight: 680;
 }
@@ -365,7 +365,7 @@ body:has(.vz-drawer[open]) { overflow: hidden; }
 .vz-login-visual figcaption strong { color: #edf7ef; font-weight: 640; }
 .vz-login-visual figcaption span { display: inline-flex; align-items: center; gap: 6px; }
 
-@media (min-width: 1024px) and (max-width: 1440px) {
+@media screen and (device-width: 1366px) and (device-height: 768px) and (min-width: 1024px) {
   .vz-shell { --vz-gutter: 20px; grid-template-columns: 208px minmax(0, 1fr); }
 }
 
@@ -403,13 +403,15 @@ body:has(.vz-drawer[open]) { overflow: hidden; }
   .vz-mobile-brand { gap: 6px; }
   .vz-mobile-brand .vz-brand small { display: none; }
 }
-@media (min-width: 760px) and (max-height: 800px) {
+@media screen and (device-width: 1366px) and (device-height: 768px) and (min-width: 760px) {
   .vz-shell { --vz-gutter: clamp(14px, 1.7vw, 22px); }
   .vz-sidebar { gap: 11px; padding: 14px 12px 10px; }
   .vz-sidebar-brand { padding: 0 7px 6px; }
   .vz-sidebar-brand .vz-brand img { width: 122px; }
   .vz-nav-group + .vz-nav-group { margin-top: 10px; }
+  .vz-nav { overflow-x: hidden; overflow-y: auto; }
   .vz-nav-group button { min-height: 34px; padding: 5px 8px; }
+  .vz-nav-group button:hover { transform: none; }
   .vz-nav-group .vz-nav-section-toggle { min-height: 28px; }
   .vz-sidebar-product { min-height: 41px; padding-block: 5px; }
   .vz-navbar { min-height: 54px; padding-block: 6px; }
