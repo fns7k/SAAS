@@ -175,7 +175,7 @@ export default function App() {
       }} />
       <main className="vz-main" id="main-content">
         {error && <p role="alert" className="vz-feedback">{error}</p>}
-        <header key={view} className={inbox ? 'vz-page-heading vz-inbox-hero' : 'vz-page-heading'}>
+        <header className={inbox ? 'vz-page-heading vz-inbox-hero' : 'vz-page-heading'}>
           {inbox && brand.slug === 'vitazza' && <img src={hero} alt="" width={1200} height={800} />}
           <div className="vz-heading-copy">
             {inbox && <p className="vz-heading-date"><CalendarDays size={14} aria-hidden="true" /> {dateFormat.format(new Date())}</p>}
