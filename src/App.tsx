@@ -1,29 +1,30 @@
-import { useState, useEffect, type FormEvent } from 'react';
+import { lazy, Suspense, useState, useEffect, type FormEvent } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { Navbar, type AIStatus } from './components/layout/Navbar';
 import { Sidebar, getView, navViews, viewAvailable, type NavView } from './components/layout/Sidebar';
 import { LoginView } from './components/layout/LoginView';
 import { Modal } from './components/layout/Modal';
 import { StartupScreen } from './components/layout/StartupScreen';
-import { InboxView } from './components/inbox/InboxView';
-import { WidgetSimulator } from './components/widget/WidgetSimulator';
-import { DashboardView } from './components/dashboard/DashboardView';
-import { KnowledgeView } from './components/knowledge/KnowledgeView';
-import { CatalogView } from './components/catalog/CatalogView';
-import { AIConfigView } from './components/ai-config/AIConfigView';
-import { IntegrationsView } from './components/integrations/IntegrationsView';
-import { PrivacyView } from './components/privacy/PrivacyView';
-import { AuditView } from './components/audit/AuditView';
-import { HandoverView } from './components/docs/HandoverView';
-import { CompanyView } from './components/company/CompanyView';
-import { FinanceView } from './components/finance/FinanceView';
 import { api, ApiError, type PlanAccess } from './api/client';
 import type { User } from './types';
 import hero from './assets/vitazza-folhas-1496t-vd.webp';
-import { WorkspaceView } from './components/workspace/WorkspaceView';
 import { useBrand } from './components/layout/TenantBrand';
-import { MasterView } from './components/platform/MasterView';
 import { canAccessModule } from './moduleAccess';
+
+const InboxView = lazy(() => import('./components/inbox/InboxView').then(module => ({ default: module.InboxView })));
+const WidgetSimulator = lazy(() => import('./components/widget/WidgetSimulator').then(module => ({ default: module.WidgetSimulator })));
+const DashboardView = lazy(() => import('./components/dashboard/DashboardView').then(module => ({ default: module.DashboardView })));
+const KnowledgeView = lazy(() => import('./components/knowledge/KnowledgeView').then(module => ({ default: module.KnowledgeView })));
+const CatalogView = lazy(() => import('./components/catalog/CatalogView').then(module => ({ default: module.CatalogView })));
+const AIConfigView = lazy(() => import('./components/ai-config/AIConfigView').then(module => ({ default: module.AIConfigView })));
+const IntegrationsView = lazy(() => import('./components/integrations/IntegrationsView').then(module => ({ default: module.IntegrationsView })));
+const PrivacyView = lazy(() => import('./components/privacy/PrivacyView').then(module => ({ default: module.PrivacyView })));
+const AuditView = lazy(() => import('./components/audit/AuditView').then(module => ({ default: module.AuditView })));
+const HandoverView = lazy(() => import('./components/docs/HandoverView').then(module => ({ default: module.HandoverView })));
+const CompanyView = lazy(() => import('./components/company/CompanyView').then(module => ({ default: module.CompanyView })));
+const FinanceView = lazy(() => import('./components/finance/FinanceView').then(module => ({ default: module.FinanceView })));
+const WorkspaceView = lazy(() => import('./components/workspace/WorkspaceView').then(module => ({ default: module.WorkspaceView })));
+const MasterView = lazy(() => import('./components/platform/MasterView').then(module => ({ default: module.MasterView })));
 
 const checkingAI: AIStatus = { label: 'OpenAI', detail: 'Consultando status da IA', state: 'unknown' };
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' });
@@ -107,7 +108,7 @@ export default function App() {
 
   if (user === undefined) return <StartupScreen message="Verificando sessão…" />;
   if (!user) return <LoginView onSubmit={login} busy={busy} error={error} />;
-  if (master) return user.platformAdmin ? <MasterView onLogout={async () => { await api.logout(); setUser(null); }} />
+  if (master) return user.platformAdmin ? <Suspense fallback={<StartupScreen message="Carregando Painel Dev…" />}><MasterView onLogout={async () => { await api.logout(); setUser(null); }} /></Suspense>
     : <main className="vz-module-card m-6"><p role="alert">O Painel Dev é restrito à administração da plataforma.</p><a href="/" className="underline">Voltar ao atendimento</a></main>;
 
   const availableViews = navViews.filter(module => canAccessModule(user, module) && viewAvailable(module, plan));
@@ -180,7 +181,7 @@ export default function App() {
           </div>
         </header>
         <div className="vz-page-content" data-view={hasViews ? view : undefined}>
-          {hasViews ? pages[view] : <p className="vz-module-card">{plan === undefined ? 'Verificando os módulos disponíveis…' :
+          {hasViews ? <Suspense fallback={<p role="status" className="vz-module-card">Carregando módulo…</p>}>{pages[view]}</Suspense> : <p className="vz-module-card">{plan === undefined ? 'Verificando os módulos disponíveis…' :
             'Seu perfil não tem acesso aos módulos disponíveis. Fale com a administração da empresa.'}</p>}
         </div>
       </main>

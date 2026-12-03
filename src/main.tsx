@@ -1,13 +1,16 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react';
 import {createRoot} from 'react-dom/client';
-import App from './App.tsx';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/plus-jakarta-sans';
 import './index.css';
-import { WidgetSimulator } from './components/widget/WidgetSimulator';
 import { TenantBrand } from './components/layout/TenantBrand';
-import { WorkspaceLogin } from './components/layout/LoginView';
-import { LandingPage } from './components/marketing/LandingPage';
+
+import { StartupScreen } from './components/layout/StartupScreen';
+
+const App = lazy(() => import('./App'));
+const WidgetSimulator = lazy(() => import('./components/widget/WidgetSimulator').then(module => ({ default: module.WidgetSimulator })));
+const WorkspaceLogin = lazy(() => import('./components/layout/LoginView').then(module => ({ default: module.WorkspaceLogin })));
+const LandingPage = lazy(() => import('./components/marketing/LandingPage').then(module => ({ default: module.LandingPage })));
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
   state: { error: string | null } = { error: null };
@@ -69,6 +72,6 @@ const embedded = location.pathname === '/widget';
 const workspaceLogin = /^\/login(?:\/([^/]+))?\/?$/.exec(location.pathname);
 const marketingHost = location.hostname === 'circledeskatendimento.vercel.app';
 const marketing = location.pathname === '/site' || (marketingHost && location.pathname === '/');
-createRoot(rootElement).render(<AppErrorBoundary>{marketing ? <LandingPage /> : workspaceLogin ? <WorkspaceLogin companyCode={workspaceLogin[1]} /> : <TenantBrand embedded={embedded}>
+createRoot(rootElement).render(<AppErrorBoundary><Suspense fallback={<StartupScreen message="Carregando página…" />}>{marketing ? <LandingPage /> : workspaceLogin ? <WorkspaceLogin companyCode={workspaceLogin[1]} /> : <TenantBrand embedded={embedded}>
   {embedded ? <WidgetSimulator embedded /> : <App />}
-</TenantBrand>}</AppErrorBoundary>);
+</TenantBrand>}</Suspense></AppErrorBoundary>);
