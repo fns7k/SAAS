@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+﻿import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, ArrowUp, Bot, Check, ChevronDown, LoaderCircle, Menu, MessageSquare, Palette, Send, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
 import { Modal } from '../layout/Modal';
 import { useLandingScroll } from './useLandingScroll';
 import { useLandingReveal } from './useLandingReveal';
 import { LandingDemo } from './LandingDemo';
+import { aiCreditPackageCodes, aiCreditPackages, type AICreditPackageCode } from '../../../shared/aiCreditPackages';
 import './landing.css';
 
 type Plan = {
@@ -11,11 +12,7 @@ type Plan = {
   maxAgents:number|null; maxDepartments:number|null; siteChat:boolean; whatsappMeta:boolean; customDomain:boolean;
 };
 
-type ExtraPackageCode = 'credits-3000'|'credits-10000';
-const extraPackages:Array<{code:ExtraPackageCode;credits:number;priceCents:number}> = [
-  {code:'credits-3000',credits:3000,priceCents:4900},
-  {code:'credits-10000',credits:10000,priceCents:12900},
-];
+const extraPackages = aiCreditPackageCodes.map(code => ({ code, ...aiCreditPackages[code] }));
 const legacySetupFees:Record<string,number> = {essencial:14900,profissional:29900};
 const planOrder = ['essencial','profissional','enterprise'] as const;
 type PlanSlug = (typeof planOrder)[number];
@@ -26,7 +23,7 @@ const planTitles:Record<PlanSlug,string> = {
 const planBenefits:Record<PlanSlug,string[]> = {
   essencial:[
     '3.000 Créditos de IA/mês','Até 3 atendentes','Até 3 setores',
-    'Widget no site com logo e cores da empresa','Subdomínio empresa.circleatendimento.com.br',
+    'Widget no site com logo e cores da empresa','Subdomínio exclusivo da empresa',
     'Base de conhecimento básica','Encaminhamento automático para atendimento humano',
   ],
   profissional:[
@@ -88,7 +85,7 @@ export function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [modal,setModal] = useState(false);
   const [selectedPlanSlug,setSelectedPlanSlug] = useState('');
-  const [selectedExtraPackage,setSelectedExtraPackage] = useState<ExtraPackageCode|''>('');
+  const [selectedExtraPackage,setSelectedExtraPackage] = useState<AICreditPackageCode|''>('');
   const [sent,setSent] = useState(false);
   const [busy,setBusy] = useState(false);
   const [leadError,setLeadError] = useState('');
@@ -96,7 +93,7 @@ export function LandingPage() {
   const mockup = useRef<HTMLDivElement>(null);
   useLandingReveal(site, mockup, menuOpen);
 
-  function openLead(planSlug = '', packageCode:ExtraPackageCode|'' = '') {
+  function openLead(planSlug = '', packageCode:AICreditPackageCode|'' = '') {
     setSelectedPlanSlug(planSlug);
     setSelectedExtraPackage(packageCode);
     setModal(true);
@@ -186,7 +183,7 @@ export function LandingPage() {
       <div className="cd-site-hero-copy">
         <p className="cd-site-kicker">Atendimento omnichannel com inteligência</p>
         <h1><span className="cd-hero-line"><span>Atenda com IA.</span></span>{' '}<span className="cd-hero-line cd-hero-line-accent"><span>Conquiste com pessoas.</span></span></h1>
-        <p>O Circle Atendimento reúne chat, WhatsApp, equipe humana e conhecimento da sua empresa em uma central simples de operar.</p>
+        <p>A Circle Atendimento reúne chat, WhatsApp, equipe humana e conhecimento da sua empresa em uma central simples de operar.</p>
         <div className="cd-site-hero-actions">
           <button className="cd-button" type="button" onClick={()=>openLead()}>Começar agora <ArrowRight size={17} aria-hidden="true" /></button>
           <a className="cd-button cd-button-quiet" href="#demonstracao">Ver demonstração <ArrowRight size={17} aria-hidden="true" /></a>
@@ -281,7 +278,7 @@ export function LandingPage() {
           <input name="whatsapp" aria-label="WhatsApp" placeholder="WhatsApp" required maxLength={40}/>
           <input name="email" aria-label="E-mail corporativo" type="email" placeholder="E-mail corporativo" required/>
           <select name="planSlug" aria-label="Plano de interesse" value={selectedPlanSlug} onChange={event=>{setSelectedPlanSlug(event.target.value);setSelectedExtraPackage('');}}><option value="">Plano de interesse</option>{orderedPlans.map(plan=><option value={plan.slug} key={plan.id}>{plan.name}</option>)}</select>
-          <select name="extraPackage" aria-label="Pacote extra opcional" value={selectedExtraPackage} onChange={event=>{setSelectedExtraPackage(event.target.value as ExtraPackageCode|'');if(event.target.value)setSelectedPlanSlug('');}}>
+          <select name="extraPackage" aria-label="Pacote extra opcional" value={selectedExtraPackage} onChange={event=>{setSelectedExtraPackage(event.target.value as AICreditPackageCode|'');if(event.target.value)setSelectedPlanSlug('');}}>
             <option value="">Pacote extra (opcional)</option>{extraPackages.map(pack=><option key={pack.code} value={pack.code}>+{pack.credits.toLocaleString('pt-BR')} créditos · {currency.format(pack.priceCents/100)}</option>)}
           </select>
           <textarea name="message" aria-label="Conte sobre sua operação" placeholder="Conte sobre sua operação" rows={3} maxLength={4000}/>

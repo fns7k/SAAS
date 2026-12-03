@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useEntrance } from '../../animations';
 import { api, type AICreditPackageRequest, type CommercialLead, type PlanFeatures, type PlanRecord, type TenantRecord } from '../../api/client';
+import { getAICreditPackage } from '../../../shared/aiCreditPackages';
 
 export const featureLabels: Record<keyof PlanFeatures,string> = {
   siteChat:'Chat no site', openaiAI:'IA OpenAI', whatsappMeta:'WhatsApp Meta', orderManagement:'Pedidos e entregas',
@@ -10,6 +11,18 @@ const field = 'vz-form-field block w-full rounded-lg border p-2';
 const button = 'vz-primary-button';
 const get = (form:FormData, key:string) => String(form.get(key) ?? '').trim();
 const number = (form:FormData, key:string) => get(form,key) === '' ? null : Number(get(form,key));
+const formatBRL = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',minimumFractionDigits:0,maximumFractionDigits:2});
+function planOption(plan:PlanRecord) {
+  const price = `${plan.slug === 'enterprise' ? 'a partir de ' : ''}${formatBRL.format(plan.monthlyPriceCents / 100)}/mês`;
+  const setup = plan.setupFeeCents == null ? 'implantação sob consulta' :
+    `implantação única ${formatBRL.format(plan.setupFeeCents / 100)}`;
+  return `${plan.name} · ${price} · ${setup}`;
+}
+function leadInterest(lead:CommercialLead) {
+  const pack = lead.extraPackage ? getAICreditPackage(lead.extraPackage) : undefined;
+  return pack ? `Pacote extra: +${pack.credits.toLocaleString('pt-BR')} créditos (${formatBRL.format(pack.priceCents / 100)} · não expiram)` :
+    lead.planSlug || 'Não informado';
+}
 
 export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
   const panel = useRef<HTMLElement>(null);
@@ -128,11 +141,11 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
         <form key={JSON.stringify(tenant ?? '')} className="grid gap-3 sm:grid-cols-2" onSubmit={saveTenant}>
           <label>Nome<input className={field} name="name" defaultValue={tenant?.name} required maxLength={120} /></label>
           <label>Identificador<input className={field} name="slug" defaultValue={tenant?.slug} required maxLength={63} pattern="[a-z0-9][a-z0-9\-]*" /></label>
-          <label>Subdomínio<input className={field} name="subdomain" defaultValue={tenant?.subdomain ?? ''} placeholder="empresa.circleatendimento.com.br" maxLength={253} /></label>
+          <label>Subdomínio<input className={field} name="subdomain" defaultValue={tenant?.subdomain ?? ''} placeholder="empresa.seudominio.com.br" maxLength={253} /></label>
           <label>Domínio próprio<input className={field} name="customDomain" defaultValue={tenant?.customDomain ?? ''} placeholder="atendimento.empresa.com.br" maxLength={253} /></label>
           <label>Plano<select className={field} name="planId" required defaultValue={tenant?.planId ?? ''}>
             <option value="">Selecione</option>
-            {plans.map(item => <option key={item.id} value={item.id}>{item.name}{item.active ? '' : ' (inativo)'}</option>)}
+            {plans.map(item => <option key={item.id} value={item.id}>{planOption(item)}{item.active ? '' : ' (inativo)'}</option>)}
           </select></label>
           <label>Assinatura<select className={field} name="status" defaultValue={tenant?.subscriptionStatus ?? 'ACTIVE'}>
             <option value="ACTIVE">Ativa</option><option value="SUSPENDED">Suspensa</option><option value="CANCELED">Cancelada</option>
@@ -166,7 +179,7 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
       <section className="vz-module-card space-y-4">
         <h2 className="vz-module-title">Planos</h2>
         <label>Plano para editar<select className={field} value={planId} onChange={event => setPlanId(event.target.value)}>
-          <option value="">Novo plano</option>{plans.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          <option value="">Novo plano</option>{plans.map(item => <option key={item.id} value={item.id}>{planOption(item)}</option>)}
         </select></label>
         <form key={JSON.stringify(plan ?? '')} onSubmit={savePlan} className="grid gap-3 sm:grid-cols-2">
           <label>Nome<input className={field} name="name" defaultValue={plan?.name} maxLength={120} required /></label>
@@ -203,9 +216,7 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
                   <a className="block underline" href={'https://wa.me/'+lead.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer">{lead.whatsapp}</a>
                 </td>
                 <td className="px-3 py-3">{lead.company}</td>
-                <td className="px-3 py-3">{lead.extraPackage==='credits-3000'?'Pacote extra: +3.000 créditos (R$ 49)'
-                  :lead.extraPackage==='credits-10000'?'Pacote extra: +10.000 créditos (R$ 129)'
-                  :lead.planSlug || 'Não informado'}</td>
+                <td className="px-3 py-3">{leadInterest(lead)}</td>
                 <td className="max-w-sm whitespace-pre-wrap px-3 py-3">{lead.message || '—'}</td>
                 <td className="px-3 py-3">{new Date(lead.createdAt).toLocaleString('pt-BR')}</td>
                 <td className="px-3 py-3"><select className={field} value={lead.status} disabled={busy}

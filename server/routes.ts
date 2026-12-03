@@ -14,7 +14,7 @@ import { dispatchCampaign } from './campaigns.js';
 import { deliverWebhook, validateWebhookUrl, webhookEventTypes } from './webhooks.js';
 import { effectiveAIConfig, openaiService } from './openai.js';
 import { getAICredits, grantAICredits, setAIFallbackMessage } from './ai-credits.js';
-import { aiCreditPackages, type AICreditPackageCode } from './ai-credit-packages.js';
+import { aiCreditPackageCodes, aiCreditPackages, type AICreditPackageCode } from './ai-credit-packages.js';
 import { ragService } from './rag.js';
 import * as company from './company.js';
 import * as platform from './platform.js';
@@ -86,7 +86,7 @@ apiRouter.get('/public/tenants/:slug/access', route(async (req, res) => {
 }));
 apiRouter.post('/public/leads', route(async (req, res) => withoutTenant(async () => {
   const data = json(z.object({ name: trim(160), company: trim(160), whatsapp: trim(40), email,
-    planSlug: z.string().trim().max(80).optional(), extraPackage:z.enum(['credits-3000','credits-10000']).optional(),
+    planSlug: z.string().trim().max(80).optional(), extraPackage:z.enum(aiCreditPackageCodes).optional(),
     message: z.string().max(4000).default('') }).refine(value=>!(value.planSlug&&value.extraPackage),
       'Selecione um plano ou um pacote extra, não ambos.'), req);
   const planSlug=data.planSlug || null;
@@ -985,7 +985,7 @@ apiRouter.get('/ai/credits/history',route(async(req,res)=>{
 apiRouter.post('/ai/credits/package-requests',route(async(req,res)=>{
   const actor=await requireStaff(req,administrator);
   const tenant=await staffTenantId(actor.id);
-  const {packageCode}=json(z.object({packageCode:z.enum(['credits-3000','credits-10000'])}),req);
+  const {packageCode}=json(z.object({packageCode:z.enum(aiCreditPackageCodes)}),req);
   const pack=aiCreditPackages[packageCode];
   const request=await transaction(async()=>{
     const saved=await one(`INSERT INTO ai_credit_package_requests(tenant_id,requested_by,package_code,credits,price_cents)

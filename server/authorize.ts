@@ -10,7 +10,7 @@ try {
   if (!email.success) throw new Error('Informe um e-mail válido com npm run db:authorize -- seu-email.');
   const staff = await one<{id:string}>(`SELECT u.id FROM users u JOIN tenants t ON t.id=u.tenant_id
     WHERE t.slug='vitazza' AND u.is_active AND lower(u.email)=lower($1)`,[email.data]);
-  if (!staff) throw new Error('Conta ativa não encontrada na Vitazza. Cadastre a conta antes de autorizar o Painel Dev.');
+  if (!staff) throw new Error('Conta ativa não encontrada para a empresa. Cadastre a conta antes de autorizar o Painel Dev.');
   await query('INSERT INTO platform_administrators(user_id) VALUES($1) ON CONFLICT DO NOTHING',[staff.id]);
   console.log('Conta autorizada. Entre novamente e abra /master.');
 } catch (error) {

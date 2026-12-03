@@ -41,13 +41,19 @@ const contactImportFields = [
 ];
 
 type Row = Record<string, unknown> & { id?: string };
+type ContactGroup = { id: string; name: string; color?: string };
+const contactGroups = [
+  { id:'wallets', title:'Carteiras', singular:'Carteira' },
+  { id:'tags', title:'Etiquetas', singular:'Etiqueta' },
+] as const;
+type ContactGroupKind = typeof contactGroups[number];
 type Lookups = {
   conversations: Conversation[];
   contacts: Row[];
   departments: Department[];
   templates: Row[];
-  wallets: Row[];
-  tags: Row[];
+  wallets: ContactGroup[];
+  tags: ContactGroup[];
 };
 
 const emptyLookups: Lookups = { conversations: [], contacts: [], departments: [], templates: [], wallets: [], tags: [] };
@@ -61,7 +67,11 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const result = await response.json().catch(() => ({})) as { error?: string; message?: string };
-  if (!response.ok) throw new Error(result.error || result.message || `A solicitação falhou (${response.status}).`);
+  if (!response.ok) {
+    const details = [result.error, result.message].filter((value, index, values) =>
+      typeof value === 'string' && value.trim() && values.indexOf(value) === index);
+    throw new Error(details.join(' — ') || `A solicitação falhou (${response.status}).`);
+  }
   return result as T;
 }
 
@@ -74,6 +84,59 @@ function format(value: unknown) {
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
+function linkedGroups(value: unknown): ContactGroup[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function ContactGroupPanel({ group, items, busy, onCreate, onDelete }: {
+  group: ContactGroupKind;
+  items: ContactGroup[];
+  busy: boolean;
+  onCreate: (event: FormEvent<HTMLFormElement>, group: ContactGroupKind) => Promise<void>;
+  onDelete: (group: ContactGroupKind, item: ContactGroup) => Promise<void>;
+}) {
+  return <details className="rounded-2xl border border-[#e0e7e0] bg-white">
+    <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[#152720]">{group.title} ({items.length})</summary>
+    <div className="space-y-4 border-t border-[#edf1eb] p-4">
+      <form className="flex flex-wrap items-end gap-2" onSubmit={event => void onCreate(event,group)}>
+        <label className="min-w-40 flex-1 text-xs font-semibold text-[#5d7065]">Nome da {group.singular.toLowerCase()}
+          <input className={input} name="name" maxLength={120} required disabled={busy} />
+        </label>
+        {group.id === 'tags' && <label className="text-xs font-semibold text-[#5d7065]">Cor
+          <input className={input + ' block w-12 p-1'} type="color" name="color" defaultValue="#176548" disabled={busy} />
+        </label>}
+        <button className={button + ' min-h-11'} disabled={busy}>Criar {group.singular.toLowerCase()}</button>
+      </form>
+      {items.length === 0 ? <p className="text-sm text-[#5d7065]">Nenhum registro cadastrado.</p> :
+        <ul className="divide-y divide-[#edf1eb]">{items.map(item => <li key={item.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+          <span className="flex min-w-0 items-center gap-2 break-all">
+            {item.color && <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{backgroundColor:item.color}} />}
+            {item.name}
+          </span>
+          <button type="button" className={button} disabled={busy} aria-label={`Excluir ${group.singular.toLowerCase()} ${item.name}`}
+            onClick={() => void onDelete(group,item)}>Excluir</button>
+        </li>)}</ul>}
+    </div>
+  </details>;
+}
+
+function objectValue(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function automationFields(row: Row) {
+  const conditions = objectValue(row.conditions);
+  const actions = objectValue(row.actions);
+  return {
+    name: String(row.name ?? ''),
+    keyword: String(conditions.keyword ?? ''),
+    departmentId: String(actions.departmentId ?? ''),
+    enabled: Boolean(row.enabled),
+  };
+}
+
 export function WorkspaceView({ moduleId, canManage = false }: { moduleId: string; canManage?: boolean }) {
   const module = modules.find(item => item.id === moduleId) ?? modules[0];
   const [rows, setRows] = useState<Row[]>([]);
@@ -83,12 +146,20 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
   const [createdToken, setCreatedToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Row>();
+  const [linkingId, setLinkingId] = useState<string>();
   const [importOpen, setImportOpen] = useState(false);
+  const linking = canManage ? rows.find(row => row.id && row.id === linkingId) : undefined;
+  const editedAutomation = editing && module.id === 'automations' ? automationFields(editing) : undefined;
 
   async function load() {
     const records = await request<Row[]>(`/api/v1/workspace/${module.id}`);
     const next = { ...emptyLookups };
-    if (['tickets','calls'].includes(module.id)) {
+    if (module.id === 'contacts' && canManage) {
+      [next.wallets,next.tags] = await Promise.all([
+        request<ContactGroup[]>('/api/v1/workspace/wallets'),
+        request<ContactGroup[]>('/api/v1/workspace/tags'),
+      ]);
+    } else if (['tickets','calls'].includes(module.id)) {
       const [conversations,contacts] = await Promise.all([
         request<Conversation[]>('/api/v1/conversations'),
         request<Row[]>('/api/v1/workspace/contacts'),
@@ -102,8 +173,8 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
     } else if (module.id === 'campaigns') {
       const [templates,wallets,tags] = await Promise.all([
         request<Row[]>('/api/v1/workspace/templates'),
-        request<Row[]>('/api/v1/workspace/wallets'),
-        request<Row[]>('/api/v1/workspace/tags'),
+        request<ContactGroup[]>('/api/v1/workspace/wallets'),
+        request<ContactGroup[]>('/api/v1/workspace/tags'),
       ]);
       next.templates = templates.filter(item => item.provider_status === 'APPROVED');
       next.wallets = wallets;
@@ -117,12 +188,12 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
 
   useEffect(() => {
     let active = true;
-    setError(''); setNotice(''); setCreatedToken(''); setEditing(undefined); setImportOpen(false);
+    setError(''); setNotice(''); setCreatedToken(''); setEditing(undefined); setLinkingId(undefined); setImportOpen(false);
     void load().catch(failure => {
       if (active) setError(failure instanceof Error ? failure.message : 'Falha ao carregar os registros.');
     });
     return () => { active = false; };
-  }, [module.id]);
+  }, [module.id,canManage]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -172,14 +243,53 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
     finally { setBusy(false); }
   }
 
-  async function action(path: string, method = 'POST', body?: unknown, direct = false) {
+  async function action(path: string, method = 'POST', body?: unknown, direct = false, success = 'Ação concluída e registrada.') {
     if (busy) return;
     setBusy(true); setError(''); setNotice('');
     try {
       await request(direct ? path : `/api/v1/workspace/${path}`,method,body);
-      setNotice('Ação concluída e registrada.');
+      setNotice(success);
       await load();
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Ação não concluída.'); }
+    finally { setBusy(false); }
+  }
+
+  async function createContactGroup(event: FormEvent<HTMLFormElement>, group: ContactGroupKind) {
+    event.preventDefault();
+    if (!canManage || busy) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const name = String(data.get('name') ?? '').trim();
+    if (!name) { setNotice(''); setError('Informe um nome válido.'); return; }
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await request(`/api/v1/workspace/${group.id}`,'POST',{ name, ...(group.id === 'tags' ? {color:data.get('color')} : {}) });
+      form.reset();
+      setNotice(`${group.singular} criada.`);
+      await load();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Não foi possível criar o registro.'); }
+    finally { setBusy(false); }
+  }
+
+  async function deleteContactGroup(group: ContactGroupKind, item: ContactGroup) {
+    if (!canManage || busy || !window.confirm(`Excluir “${item.name}” e remover seus vínculos com os contatos?`)) return;
+    await action(`${group.id}/${item.id}`,'DELETE',undefined,false,`${group.singular} excluída.`);
+  }
+
+  async function saveContactLinks(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!linking?.id || busy || !canManage) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await request(`/api/v1/workspace/contacts/${linking.id}/relations`,'POST',{
+        walletIds:form.getAll('walletIds').map(String),
+        tagIds:form.getAll('tagIds').map(String),
+      });
+      setLinkingId(undefined);
+      setNotice('Vínculos do contato atualizados.');
+      await load();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Não foi possível atualizar os vínculos.'); }
     finally { setBusy(false); }
   }
 
@@ -195,11 +305,7 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
         ...(editing.phone !== '••••••' ? { phone:String(form.get('phone') ?? '').trim() || null } : {}),
         blocked:form.has('blocked'),
       });
-      await request(`/api/v1/workspace/contacts/${editing.id}/relations`,'POST',{
-        walletIds:form.getAll('walletIds').map(String),
-        tagIds:form.getAll('tagIds').map(String),
-      });
-      setEditing(undefined); setNotice('Contato e vínculos atualizados.'); await load();
+      setEditing(undefined); setNotice('Contato atualizado.'); await load();
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Não foi possível salvar o contato.'); }
     finally { setBusy(false); }
   }
@@ -229,13 +335,24 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
+    const body = {
+      name: String(data.get('name') ?? '').trim(),
+      keyword: String(data.get('keyword') ?? '').trim(),
+      departmentId: String(data.get('departmentId') ?? ''),
+      enabled: data.has('enabled'),
+    };
+    const wasEditing = Boolean(editing?.id);
     setBusy(true); setError(''); setNotice('');
     try {
-      await request('/api/v1/workspace/automations','POST',{
-        name:String(data.get('name') ?? '').trim(), keyword:String(data.get('keyword') ?? '').trim(),
-        departmentId:String(data.get('departmentId') ?? ''), enabled:data.has('enabled'),
-      });
-      form.reset(); setNotice('Regra salva.'); await load();
+      await request(
+        editing?.id ? `/api/v1/workspace/automations/${editing.id}` : '/api/v1/workspace/automations',
+        editing?.id ? 'PATCH' : 'POST',
+        body,
+      );
+      setEditing(undefined);
+      form.reset();
+      await load();
+      setNotice(wasEditing ? 'Regra atualizada.' : 'Regra criada.');
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Não foi possível salvar a regra.'); }
     finally { setBusy(false); }
   }
@@ -251,6 +368,10 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
       <button type="button" className="mt-2 text-sm font-semibold text-[#176548] underline" onClick={() => void navigator.clipboard.writeText(createdToken).then(() => setNotice('Token copiado.')).catch(() => setError('Não foi possível copiar o token.'))}>Copiar token</button>
     </div>}
     {module.id === 'contacts' && canManage && <>
+      <div className="grid items-start gap-3 lg:grid-cols-2">
+        {contactGroups.map(group => <ContactGroupPanel key={group.id} group={group} items={lookups[group.id]} busy={busy}
+          onCreate={createContactGroup} onDelete={deleteContactGroup} />)}
+      </div>
       <button type="button" className={button} aria-expanded={importOpen} onClick={() => setImportOpen(value => !value)}>
         {importOpen ? 'Fechar importação' : 'Importar contatos por CSV'}
       </button>
@@ -294,13 +415,19 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
       <button type="button" disabled={busy} onClick={() => void action('templates/sync')} className={button + ' sm:col-span-2'}>Sincronizar templates aprovados da Meta</button>
     </div>}
 
-    {module.id === 'automations' && <form onSubmit={submitAutomation} className={classes}>
-      <label className="text-xs font-semibold text-[#5d7065]">Nome da regra<input name="name" className={input} maxLength={120} required /></label>
-      <label className="text-xs font-semibold text-[#5d7065]">Palavra ou frase no atendimento<input name="keyword" className={input} maxLength={120} required /></label>
-      <label className="text-xs font-semibold text-[#5d7065]">Encaminhar para<select name="departmentId" className={input} required><option value="">Selecione</option>{lookups.departments.filter(item => item.customerVisible !== false).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      <label className="flex items-center gap-2 text-sm text-[#152720]"><input name="enabled" type="checkbox" /> Ativar regra</label>
+    {module.id === 'automations' && <form key={editing?.id ?? 'new-automation'} onSubmit={submitAutomation} className={classes}>
+      <h3 className="font-semibold text-[#152720] sm:col-span-2">{editing ? 'Editar automação' : 'Criar automação'}</h3>
+      <label className="text-xs font-semibold text-[#5d7065]">Nome da regra<input name="name" className={input} maxLength={120} defaultValue={editedAutomation?.name ?? ''} required /></label>
+      <label className="text-xs font-semibold text-[#5d7065]">Palavra ou frase no atendimento<input name="keyword" className={input} maxLength={120} defaultValue={editedAutomation?.keyword ?? ''} required /></label>
+      <label className="text-xs font-semibold text-[#5d7065]">Encaminhar para<select name="departmentId" className={input} defaultValue={editedAutomation?.departmentId ?? ''} required><option value="">Selecione</option>{lookups.departments.filter(item => item.customerVisible !== false || item.id === editedAutomation?.departmentId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label className="flex items-center gap-2 text-sm text-[#152720]"><input name="enabled" type="checkbox" defaultChecked={editedAutomation?.enabled ?? false} /> Ativar regra</label>
       <p className="text-xs text-[#5d7065] sm:col-span-2">Quando uma mensagem recebida contiver o termo, o atendimento será encaminhado ao setor escolhido.</p>
-      <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Salvar automação</button>
+      <div className="flex gap-2 sm:col-span-2">
+        <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy}>
+          {editing ? 'Salvar alterações' : 'Criar regra'}
+        </button>
+        {editing && <button type="button" className={button} disabled={busy} onClick={() => setEditing(undefined)}>Cancelar edição</button>}
+      </div>
     </form>}
 
     {module.id === 'webhooks' && <form onSubmit={create} className={classes}>
@@ -334,27 +461,59 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
       <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Salvar</button>
     </form>}
 
-    {editing && module.id === 'contacts' && <form key={editing.id} onSubmit={saveContact} className={classes}>
+    {editing && module.id === 'contacts' && canManage && <form key={editing.id} onSubmit={saveContact} className={classes}>
       <h3 className="font-semibold text-[#152720] sm:col-span-2">Editar contato</h3>
       <label className="text-xs font-semibold text-[#5d7065]">Nome<input name="name" defaultValue={String(editing.name ?? '')} className={input} required /></label>
       <label className="text-xs font-semibold text-[#5d7065]">E-mail<input name="email" type="email" defaultValue={String(editing.email ?? '')} className={input} disabled={editing.email === '••••••'} /></label>
       <label className="text-xs font-semibold text-[#5d7065]">Telefone<input name="phone" type="tel" defaultValue={String(editing.phone ?? '')} className={input} disabled={editing.phone === '••••••'} /></label>
       <label className="flex items-center gap-2 text-sm"><input name="blocked" type="checkbox" defaultChecked={Boolean(editing.blockedAt)} /> Bloqueado</label>
-      <label className="text-xs font-semibold text-[#5d7065]">Carteiras<select name="walletIds" multiple defaultValue={Array.isArray(editing.wallets) ? editing.wallets.map(item => String((item as Row).id ?? '')) : []} className={input + ' min-h-24'}>{lookups.wallets.map(item => <option key={String(item.id)} value={String(item.id)}>{format(item.name)}</option>)}</select></label>
-      <label className="text-xs font-semibold text-[#5d7065]">Etiquetas<select name="tagIds" multiple defaultValue={Array.isArray(editing.tags) ? editing.tags.map(item => String((item as Row).id ?? '')) : []} className={input + ' min-h-24'}>{lookups.tags.map(item => <option key={String(item.id)} value={String(item.id)}>{format(item.name)}</option>)}</select></label>
       <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy}>Salvar contato</button>
       <button type="button" className={button} onClick={() => setEditing(undefined)}>Cancelar</button>
+    </form>}
+
+    {linking && module.id === 'contacts' && <form key={linking.id} onSubmit={saveContactLinks} className={classes}>
+      <h3 className="font-semibold text-[#152720] sm:col-span-2">Vínculos de {format(linking.name)}</h3>
+      <p className="text-sm text-[#5d7065] sm:col-span-2">Marque para vincular ou desmarque para remover. Salve para aplicar.</p>
+      {contactGroups.map(group => {
+        const selected = new Set(linkedGroups(linking[group.id]).map(item => item.id));
+        return <fieldset key={group.id} disabled={busy} className="rounded-xl border border-[#e0e7e0] p-3">
+          <legend className="px-1 text-sm font-semibold text-[#152720]">{group.title}</legend>
+          {lookups[group.id].length === 0 ? <p className="text-sm text-[#5d7065]">Nenhum registro cadastrado.</p> :
+            <div className="max-h-52 overflow-y-auto">{lookups[group.id].map(item => <label key={item.id} className="flex min-h-10 items-center gap-2 text-sm">
+              <input type="checkbox" name={group.id === 'wallets' ? 'walletIds' : 'tagIds'} value={item.id} defaultChecked={selected.has(item.id)} />
+              {item.name}
+            </label>)}</div>}
+        </fieldset>;
+      })}
+      <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy}>Salvar vínculos</button>
+      <button type="button" className={button} disabled={busy} onClick={() => setLinkingId(undefined)}>Cancelar</button>
     </form>}
 
     <div className="overflow-x-auto rounded-2xl border border-[#e0e7e0] bg-white">
       <table className="w-full text-left text-sm">
         <thead className="bg-[#f8f9f6] text-xs uppercase text-[#5d7065]"><tr>
-          {(rows[0] ? Object.keys(rows[0]).slice(0,6) : ['status','name','created_at']).map(key => <th key={key} className="px-4 py-3">{key}</th>)}
-          {['contacts','tickets','campaigns','webhooks','api-keys','agents','automations','wallets','tags','replies','templates'].includes(module.id) && <th className="px-4 py-3">Ações</th>}
+          {module.id === 'automations'
+            ? ['Regra', 'Gatilho', 'Setor de destino', 'Status'].map(label => <th key={label} className="px-4 py-3">{label}</th>)
+            : (module.id === 'contacts' ? ['Nome','E-mail','Telefone','Bloqueado','Cadastro','Carteiras','Etiquetas']
+              : rows[0] ? Object.keys(rows[0]).slice(0,6) : ['status','name','created_at']).map(key => <th key={key} className="px-4 py-3">{key}</th>)}
+          {((module.id === 'contacts' && canManage) || ['tickets','campaigns','webhooks','api-keys','agents','automations','wallets','tags','replies','templates'].includes(module.id)) && <th className="px-4 py-3">Ações</th>}
         </tr></thead>
         <tbody className="divide-y divide-[#edf1eb]">{rows.map((row,index) => <tr key={String(row.id ?? index)}>
-          {Object.keys(rows[0] ?? {}).slice(0,6).map(key => <td key={key} className="max-w-xs truncate px-4 py-3">{format(row[key])}</td>)}
-          {module.id === 'contacts' && <td className="px-4 py-3"><button type="button" className={button} onClick={() => setEditing(row)}>Editar</button></td>}
+          {module.id === 'automations' ? <>
+            <td className="px-4 py-3">{format(row.name)}</td>
+            <td className="px-4 py-3">{format(automationFields(row).keyword)}</td>
+            <td className="px-4 py-3">{format(lookups.departments.find(item => item.id === automationFields(row).departmentId)?.name)}</td>
+            <td className="px-4 py-3">{row.enabled ? 'Ativa' : 'Inativa'}</td>
+          </> : module.id === 'contacts' ? <>
+            {['name','email','phone','blockedAt','createdAt'].map(key => <td key={key} className="max-w-xs truncate px-4 py-3">{format(row[key])}</td>)}
+            {contactGroups.map(group => <td key={group.id} className="min-w-28 px-4 py-3">
+              {linkedGroups(row[group.id]).map(item => item.name).join(', ') || '—'}
+            </td>)}
+          </> : Object.keys(rows[0] ?? {}).slice(0,6).map(key => <td key={key} className="max-w-xs truncate px-4 py-3">{format(row[key])}</td>)}
+          {module.id === 'contacts' && canManage && <td className="px-4 py-3"><div className="flex gap-2">
+            <button type="button" className={button} disabled={busy} onClick={() => {setLinkingId(undefined);setEditing(row);}}>Editar</button>
+            <button type="button" className={button} disabled={busy || !row.id} onClick={() => {setEditing(undefined);setLinkingId(row.id);}}>Gerenciar vínculos</button>
+          </div></td>}
           {module.id === 'tickets' && <td className="flex flex-wrap gap-2 px-4 py-3">
             <select aria-label="Status do ticket" className={button} value={String(row.status)} disabled={busy} onChange={event => void action(`tickets/${row.id}`,'PATCH',{status:event.target.value})}>
               {['OPEN','IN_PROGRESS','RESOLVED','CLOSED'].map(status => <option key={status} value={status}>{status}</option>)}
@@ -379,15 +538,21 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
             onClick={() => void action(`/api/v1/api-keys/${row.id}`,'DELETE',undefined,true)}>{row.revokedAt ? 'Revogada' : 'Revogar'}</button></td>}
           {module.id === 'agents' && <td className="px-4 py-3"><button type="button" disabled={busy} className={button}
             onClick={() => void action(`/api/v1/agents/gallery/${row.id}/enable`,'POST',{enabled:!row.enabled},true)}>{row.enabled ? 'Desativar' : 'Ativar'}</button></td>}
-          {module.id === 'automations' && <td className="px-4 py-3"><button type="button" disabled={busy} className={button}
-            onClick={() => void action(`automations/${row.id}`,'PATCH',{
-              name:row.name, keyword:(row.conditions as Record<string,unknown>).keyword,
-              departmentId:(row.actions as Record<string,unknown>).departmentId, enabled:!row.enabled,
-            })}>{row.enabled ? 'Desativar' : 'Ativar'}</button></td>}
+          {module.id === 'automations' && <td className="flex flex-wrap gap-2 px-4 py-3">
+            <button type="button" disabled={busy} className={button} onClick={() => setEditing(row)}>Editar</button>
+            <button type="button" disabled={busy} className={button}
+              onClick={() => void action(`automations/${row.id}`,'PATCH',{...automationFields(row),enabled:!row.enabled})}>
+              {row.enabled ? 'Desativar' : 'Ativar'}
+            </button>
+            <button type="button" disabled={busy} className={button}
+              onClick={() => { if (window.confirm('Excluir esta regra de automação?')) void action(`automations/${row.id}`,'DELETE'); }}>
+              Excluir
+            </button>
+          </td>}
           {['wallets','tags','replies','templates'].includes(module.id) && <td className="px-4 py-3"><button type="button" disabled={busy} className={button}
             onClick={() => { if (window.confirm('Excluir este registro?')) void action(`${module.id}/${row.id}`,'DELETE'); }}>Excluir</button></td>}
         </tr>)}
-        {rows.length === 0 && <tr><td colSpan={8} className="px-4 py-8 text-center text-[#5d7065]">Nenhum registro cadastrado.</td></tr>}
+        {rows.length === 0 && <tr><td colSpan={module.id === 'automations' ? 5 : 8} className="px-4 py-8 text-center text-[#5d7065]">Nenhum registro cadastrado.</td></tr>}
         </tbody>
       </table>
     </div>

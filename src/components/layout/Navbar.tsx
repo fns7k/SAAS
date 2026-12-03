@@ -8,12 +8,12 @@ export type AIStatus = { label: string; detail: string; state: 'configured' | 'd
 
 const roles: Record<User['role'], string> = { ADMIN: 'Administrador', SUPERVISOR: 'Supervisor', AGENT: 'Atendente', AUDITOR: 'Auditor' };
 const profileLinks = [
-  { view: 'company', title: 'Conta', icon: Building2 },
-  { view: 'finance', title: 'Painel financeiro', icon: CreditCard },
-  { view: 'handover', title: 'Cadastrar usuários', icon: UsersRound },
-  { view: 'audit', title: 'Logs', icon: ClipboardList },
-  { view: 'integrations', title: 'Segurança', icon: ShieldCheck },
-  { view: 'dashboard', title: 'Lançamentos e atualizações', icon: Sparkles },
+  { view: 'company', icon: Building2 },
+  { view: 'finance', icon: CreditCard },
+  { view: 'handover', icon: UsersRound },
+  { view: 'audit', icon: ClipboardList },
+  { view: 'integrations', icon: ShieldCheck },
+  { view: 'dashboard', icon: Sparkles },
 ] as const;
 
 export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu, onQueue, onLogout, onNavigate, availableViews }: {
@@ -32,6 +32,9 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
   const [channels,setChannels]=useState<{channel:string;enabled:boolean;configured:boolean;connected:boolean;active:number;total:number}[]>([]);
   const [channelsUnavailable,setChannelsUnavailable]=useState(false);
   const [copied,setCopied]=useState(false);
+  const [copyFailed,setCopyFailed]=useState(false);
+  const [copyMessage,setCopyMessage]=useState('');
+  const copyTimer=useRef<ReturnType<typeof setTimeout> | null>(null);
   const queueAvailable = availableViews.includes('inbox');
   useEffect(()=>{
     void fetch('/api/v1/account').then(r=>r.ok?r.json():undefined).then(data=>{
@@ -68,12 +71,32 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
       document.removeEventListener('keydown', closeMenus);
     };
   }, []);
+  useEffect(() => () => {
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+  }, []);
 
   const initials = currentUser.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
   const view = getView(currentView);
   function openPage(button: HTMLButtonElement, target: NavView) {
     button.closest('details')?.removeAttribute('open');
     onNavigate(target);
+  }
+  async function copyAccountId(id: string) {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopied(true);
+      setCopyFailed(false);
+      setCopyMessage('ID da conta copiado.');
+    } catch {
+      setCopied(false);
+      setCopyFailed(true);
+      setCopyMessage('Não foi possível copiar o ID. Verifique a permissão da área de transferência.');
+    }
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => {
+      setCopied(false);
+      setCopyMessage('');
+    }, 1800);
   }
 
   return <header className="vz-navbar" ref={header}>
@@ -131,12 +154,11 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
             {account && <div className="vz-account-id">
               <span>ID <code>{account.id}</code></span>
               <button type="button" className="vz-copy-id" aria-label={copied ? 'ID copiado' : 'Copiar ID da conta'}
-                title={copied ? 'ID copiado' : 'Copiar ID da conta'} onClick={() => {
-                  void navigator.clipboard.writeText(account.id).then(() => setCopied(true)).catch(() => setCopied(false));
-                }}>
+                title={copied ? 'ID copiado' : 'Copiar ID da conta'} onClick={() => void copyAccountId(account.id)}>
                 {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
               </button>
             </div>}
+            {copyMessage && <small className="vz-copy-feedback" data-error={copyFailed} role="status">{copyMessage}</small>}
           </div>
           <div className="vz-popover-user">
             <strong>{currentUser.name}</strong>
@@ -144,8 +166,8 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
           </div>
           <div className="vz-popover-actions">
             {profileLinks.filter(link => availableViews.includes(link.view) &&
-              (link.view !== 'handover' || currentUser.role === 'ADMIN')).map(({ view: target, title, icon: Icon }) => <button key={target} type="button"
-              onClick={event => openPage(event.currentTarget, target)}><Icon size={16} aria-hidden="true" />{title}</button>)}
+              (link.view !== 'handover' || currentUser.role === 'ADMIN')).map(({ view: target, icon: Icon }) => <button key={target} type="button"
+              onClick={event => openPage(event.currentTarget, target)}><Icon size={16} aria-hidden="true" />{getView(target).title}</button>)}
             <button className="vz-logout-action" type="button" onClick={onLogout}><LogOut size={16} aria-hidden="true" /> Sair da conta</button>
           </div>
         </div>

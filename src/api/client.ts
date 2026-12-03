@@ -2,6 +2,7 @@ import type {
   AIConfiguration, AuditLog, Conversation, ConversationStatus, Delivery, Integration, InternalNote, KnowledgeDocument,
   Message, PrivacyRequest, Product, ReportMetrics, SourceCitation, User, WidgetCase,
 } from '../types';
+import type { AICreditPackageCode } from '../../shared/aiCreditPackages';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -40,7 +41,7 @@ export type AICreditBalance = {
   periodStart:string; fallbackMessage: string; enabled: boolean; exhausted: boolean; estimatedConversations: number | null;
 };
 export type AICreditPackageRequest = {
-  id:string; packageCode:'credits-3000'|'credits-10000'; credits:number; priceCents:number;
+  id:string; packageCode:AICreditPackageCode; credits:number; priceCents:number;
   status:'REQUESTED'|'ACTIVATED'|'REJECTED'; requestedAt:string; processedAt:string|null;
   tenantId?:string; tenantSlug?:string; requestedByName?:string;
 };
@@ -59,6 +60,7 @@ export type PlanFeatures = {
 export type CompanyDomain = {host:string;kind:'SUBDOMAIN'|'CUSTOM';verified:boolean};
 export type PlanAccess = PlanFeatures & { name: string; slug: string; maxAgents: number|null; maxDepartments: number|null; maxRagDocuments: number|null };
 export type PlanRecord = PlanAccess & { id: string; monthlyPriceCents: number; setupFeeCents:number|null; monthlyAICredits: number; active: boolean };
+export type PublicPlan = Omit<PlanRecord,'active'>;
 export type TenantRecord = {
   id: string; name: string; slug: string; active: boolean; planId: string|null; subscriptionStatus: 'ACTIVE'|'SUSPENDED'|'CANCELED';
   aiCreditOverride: number|null; subdomain: string|null; customDomain: string|null; customDomainVerified: boolean;
@@ -110,6 +112,7 @@ export const api = {
   saveCompanyDomain: (host:string|null) => request<CompanyDomain[]>('/company/domains/custom',write({host},'PUT')),
   verifyCompanyDomain: () => request<{verified:boolean}>('/company/domains/custom/verify',write({})),
   getPlan: () => request<PlanAccess|null>('/plan'),
+  listPublicPlans: () => request<PublicPlan[]>('/public/plans'),
   listTenants: () => request<TenantRecord[]>('/master/tenants'),
   listCommercialLeads: () => request<CommercialLead[]>('/master/commercial-leads'),
   updateCommercialLead: (id:string,status:CommercialLead['status']) =>

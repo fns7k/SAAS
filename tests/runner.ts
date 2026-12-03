@@ -247,7 +247,14 @@ async function run() {
     assert.equal(importedContact.rows[0].is_business,true);
     const workspaceWallet = (await call<{id:string}>('/workspace/wallets',201,{...staff,body:{name:'Carteira workspace'}})).data;
     const workspaceTag = (await call<{id:string}>('/workspace/tags',201,{...staff,body:{name:'VIP workspace',color:'#176548'}})).data;
+    await call('/workspace/wallets',403,{...staff,cookieOverride:agentCookie,body:{name:'Carteira não autorizada'}});
+    await call('/workspace/tags/'+workspaceTag.id,403,{...staff,cookieOverride:agentCookie,method:'DELETE'});
     await call('/workspace/contacts/'+workspaceContact.id+'/relations',200,{...staff,body:{walletId:workspaceWallet.id,tagId:workspaceTag.id}});
+    const readGroups = () => call<Record<string,unknown>[]>('/workspace/contacts',200,staff)
+      .then(result => result.data.find(item=>item.id===workspaceContact.id));
+    const initiallyLinked = await readGroups();
+    assert.deepEqual(initiallyLinked?.wallets,[{id:workspaceWallet.id,name:'Carteira workspace'}]);
+    assert.deepEqual(initiallyLinked?.tags,[{id:workspaceTag.id,name:'VIP workspace',color:'#176548'}]);
     const secondWallet = (await call<{id:string}>('/workspace/wallets',201,{...staff,body:{name:'Carteira substituta'}})).data;
     await call('/workspace/contacts/'+workspaceContact.id+'/relations',200,{...staff,body:{walletIds:[secondWallet.id],tagIds:[]}});
     const workspaceContacts=(await call<Record<string,unknown>[]>('/workspace/contacts',200,staff)).data;
@@ -255,6 +262,14 @@ async function run() {
     assert.ok(linkedContact && Array.isArray(linkedContact.wallets) && Array.isArray(linkedContact.tags));
     assert.deepEqual((linkedContact.wallets as Array<{id:string}>).map(item=>item.id),[secondWallet.id]);
     assert.deepEqual(linkedContact.tags,[]);
+    await call('/workspace/contacts/'+workspaceContact.id+'/relations',200,{...staff,body:{walletIds:[secondWallet.id],tagIds:[workspaceTag.id]}});
+    await call('/workspace/wallets/'+secondWallet.id,200,{...staff,method:'DELETE'});
+    await call('/workspace/tags/'+workspaceTag.id,200,{...staff,method:'DELETE'});
+    const unlinkedContact = await readGroups();
+    assert.deepEqual(unlinkedContact?.wallets,[]);
+    assert.deepEqual(unlinkedContact?.tags,[]);
+    assert.ok(!(await call<{id:string}[]>('/workspace/wallets',200,staff)).data.some(item=>item.id===secondWallet.id));
+    assert.ok(!(await call<{id:string}[]>('/workspace/tags',200,staff)).data.some(item=>item.id===workspaceTag.id));
     await call('/workspace/contacts/'+workspaceContact.id,200,{...staff,method:'PATCH',body:{name:'Contato bloqueado',blocked:true}});
     const updatedContact=(await call<Record<string,unknown>[]>('/workspace/contacts',200,staff)).data.find(item=>item.id===workspaceContact.id);
     assert.ok(updatedContact?.blockedAt);
@@ -278,6 +293,25 @@ async function run() {
     await call('/billing/communications',201,{ ...staff, body:{ subject:'Aviso de teste', content:'Comunicação financeira persistida.', channel:'SYSTEM' } });
     const department = (await call<{ id: string }>('/company/departments',201,{ ...staff, body:{ name:'Pós-venda', color:'#14532d' } })).data;
     assert.ok(department.id);
+    const primaryAutomation = (await call<{id:string;name:string;conditions:{keyword:string};actions:{departmentId:string};enabled:boolean}>(
+      '/workspace/automations',201,{...staff,body:{
+        name:'Encaminhar orçamento',keyword:'orçamento',departmentId:department.id,enabled:true,
+      }})).data;
+    assert.deepEqual(
+      (({id,name,conditions,actions,enabled})=>({id,name,conditions,actions,enabled}))(primaryAutomation),
+      {id:primaryAutomation.id,name:'Encaminhar orçamento',conditions:{keyword:'orçamento'},
+        actions:{type:'HANDOFF_TO_DEPARTMENT',departmentId:department.id},enabled:true},
+    );
+    await call('/workspace/automations/'+primaryAutomation.id,403,{...staff,cookieOverride:agentCookie,
+      method:'PATCH',body:{name:'Sem permissão',keyword:'teste',departmentId:department.id,enabled:false}});
+    await call('/workspace/automations/'+primaryAutomation.id,200,{...staff,method:'PATCH',body:{
+      name:'Encaminhar vendas',keyword:'cotação',departmentId:department.id,enabled:false,
+    }});
+    const reloadedAutomations = (await call<Array<{id:string;name:string;conditions:{keyword:string};enabled:boolean}>>(
+      '/workspace/automations',200,staff)).data;
+    assert.ok(reloadedAutomations.some(rule=>rule.id===primaryAutomation.id&&rule.name==='Encaminhar vendas'
+      &&rule.conditions.keyword==='cotação'&&!rule.enabled));
+    console.log('✓ Criação e edição de automações com persistência após nova leitura');
     const holiday = (await call<{ id: string }>('/company/holidays',201,{ ...staff, body:{ name:'Feriado de teste', date:'2026-12-25', recurring:false } })).data;
     assert.ok(holiday.id);
     const unit = (await call<{ id: string }>('/company/units',201,{ ...staff, body:{ chatbotName:'Vitazza Mogi', internalName:'Mogi', address:{ city:'Mogi das Cruzes' }, departmentId:department.id } })).data;
@@ -617,7 +651,29 @@ async function run() {
     const otherCookie = otherLogin.response.headers.get('set-cookie')?.split(';')[0];
     assert.ok(otherCookie);
     const otherStaff = { ...staff,...secondaryHost,cookieOverride:otherCookie };
+    const secondaryWallet = (await call<{id:string}>('/workspace/wallets',201,{...otherStaff,body:{name:'Carteira isolada'}})).data;
+    const secondaryTag = (await call<{id:string}>('/workspace/tags',201,{...otherStaff,body:{name:'Etiqueta isolada'}})).data;
+    await call('/workspace/contacts/'+workspaceContact.id+'/relations',400,{...staff,body:{walletIds:[secondaryWallet.id],tagIds:[]}});
+    await call('/workspace/contacts/'+workspaceContact.id+'/relations',400,{...staff,body:{walletIds:[],tagIds:[secondaryTag.id]}});
+    await call('/workspace/wallets/'+secondaryWallet.id,404,{...staff,method:'DELETE'});
+    await call('/workspace/tags/'+secondaryTag.id,404,{...staff,method:'DELETE'});
+    assert.ok(!(await call<{id:string}[]>('/workspace/wallets',200,staff)).data.some(item=>item.id===secondaryWallet.id));
+    assert.ok(!(await call<{id:string}[]>('/workspace/tags',200,staff)).data.some(item=>item.id===secondaryTag.id));
     assert.notEqual(otherLogin.data.user.id,admin.id);
+    const secondaryDepartments = (await call<Array<{id:string;customerVisible:boolean}>>(
+      '/company/departments',200,otherStaff)).data;
+    const secondaryDepartment = secondaryDepartments.find(item=>item.customerVisible);
+    assert.ok(secondaryDepartment);
+    const secondaryAutomation = (await call<{id:string}>('/workspace/automations',201,{...otherStaff,body:{
+      name:'Regra oficina',keyword:'oficina',departmentId:secondaryDepartment.id,enabled:true,
+    }})).data;
+    assert.deepEqual((await call<Array<{id:string}>>('/workspace/automations',200,staff)).data
+      .some(rule=>rule.id===secondaryAutomation.id),false);
+    assert.deepEqual((await call<Array<{id:string}>>('/workspace/automations',200,otherStaff)).data
+      .some(rule=>rule.id===primaryAutomation.id),false);
+    await call('/workspace/automations/'+primaryAutomation.id,200,{...staff,method:'DELETE'});
+    assert.deepEqual((await call<Array<{id:string}>>('/workspace/automations',200,staff)).data
+      .some(rule=>rule.id===primaryAutomation.id),false);
     await call('/auth/me',401,{ ...staff,...secondaryHost });
     await call('/auth/me',401,{ ...staff,cookieOverride:otherCookie });
     await call('/master/tenants',403,otherStaff);

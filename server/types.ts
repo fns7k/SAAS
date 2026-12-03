@@ -1,5 +1,5 @@
 /**
- * Vitazza Smart Atendimento - Data Types & Contracts
+ * Circle Atendimento - Data Types & Contracts
  */
 
 export type UserRole = 'ADMIN' | 'SUPERVISOR' | 'AGENT' | 'AUDITOR';

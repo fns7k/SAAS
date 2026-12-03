@@ -8,9 +8,10 @@ import {
   Play,
   Zap,
 } from 'lucide-react';
-import { api, type AICreditBalance, type AICreditHistory, type AICreditPackageRequest, type AIReply } from '../../api/client';
+import { api, type AICreditBalance, type AICreditHistory, type AICreditPackageRequest, type AIReply, type PublicPlan } from '../../api/client';
 import { AIConfiguration } from '../../types';
 import { ModuleState } from '../layout/ModuleState';
+import { aiCreditPackageCodes, aiCreditPackages } from '../../../shared/aiCreditPackages';
 
 const formatCreditNumber = new Intl.NumberFormat('pt-BR');
 const formatBRL = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
@@ -23,6 +24,9 @@ const nextCreditRenewal = (periodStart:string) => {
 function AICreditSettings({ refreshKey }: { refreshKey: number }) {
   const [balance, setBalance] = useState<AICreditBalance | null>(null);
   const [history, setHistory] = useState<AICreditHistory | null>(null);
+  const [currentPlan, setCurrentPlan] = useState<PublicPlan | null>(null);
+  const [planError, setPlanError] = useState('');
+  const [planLoading, setPlanLoading] = useState(true);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [requestNotice, setRequestNotice] = useState('');
@@ -43,6 +47,22 @@ function AICreditSettings({ refreshKey }: { refreshKey: number }) {
     const timer = window.setInterval(refresh, 30_000);
     return () => { active = false; window.clearInterval(timer); };
   }, [refreshKey]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([api.getPlan(), api.listPublicPlans()])
+      .then(([access, plans]) => {
+        if (active) {
+          setCurrentPlan(access ? plans.find(plan => plan.slug === access.slug) ?? null : null);
+          setPlanError('');
+        }
+      })
+      .catch(failure => {
+        if (active) setPlanError(failure instanceof Error ? failure.message : 'Não foi possível carregar o plano atual.');
+      })
+      .finally(() => { if (active) setPlanLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   async function requestPackage(packageCode:AICreditPackageRequest['packageCode']) {
     if(requestingPackage)return;
@@ -80,6 +100,15 @@ function AICreditSettings({ refreshKey }: { refreshKey: number }) {
       <h2 className="vz-module-title" id="ai-credits-heading">Créditos de Atendimento IA</h2>
       {error && <p role="alert" className="vz-feedback">{error}</p>}
       {requestNotice && <p role="status" className="vz-feedback">{requestNotice}</p>}
+      {planLoading && <p role="status" className="text-sm text-slate-600">Carregando plano vigente…</p>}
+      {planError && <p role="alert" className="text-sm text-red-700">{planError}</p>}
+      {!planLoading && !planError && !currentPlan && <p role="status" className="text-sm text-slate-600">Nenhum plano ativo vinculado a esta empresa.</p>}
+      {currentPlan && <p className="text-sm text-slate-600">
+        Plano atual: <strong>{currentPlan.name}</strong> · {currentPlan.slug === 'enterprise' ? 'a partir de ' : ''}
+        {formatBRL.format(currentPlan.monthlyPriceCents / 100)}/mês
+        {currentPlan.setupFeeCents == null ? ' · implantação sob consulta' :
+          ` · implantação única ${formatBRL.format(currentPlan.setupFeeCents / 100)}`}
+      </p>}
       {!balance && !error && <p role="status">Carregando saldo…</p>}
       {balance && <>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -105,14 +134,14 @@ function AICreditSettings({ refreshKey }: { refreshKey: number }) {
           <h3 className="font-semibold">Solicitar créditos extras</h3>
           <p className="mt-1 text-sm">Os pacotes não expiram. Após a confirmação do pagamento, a equipe ativa os créditos na sua empresa.</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {([
-              {code:'credits-3000',credits:3000,priceCents:4900},
-              {code:'credits-10000',credits:10000,priceCents:12900},
-            ] as const).map(pack=><button key={pack.code} type="button" className="rounded-lg border bg-white px-3 py-2 text-sm"
-              disabled={requestingPackage!==null} onClick={()=>void requestPackage(pack.code)}>
-              {requestingPackage===pack.code?'Enviando solicitação…':
-                `Solicitar ${formatCreditNumber.format(pack.credits)} por ${formatBRL.format(pack.priceCents/100)}`}
-            </button>)}
+            {aiCreditPackageCodes.map(code => {
+              const pack = aiCreditPackages[code];
+              return <button key={code} type="button" className="rounded-lg border bg-white px-3 py-2 text-sm"
+                disabled={requestingPackage!==null} onClick={()=>void requestPackage(code)}>
+                {requestingPackage===code?'Enviando solicitação…':
+                  `Solicitar ${formatCreditNumber.format(pack.credits)} por ${formatBRL.format(pack.priceCents/100)}`}
+              </button>;
+            })}
           </div>
         </div>
         {balance.enabled && balance.estimatedConversations !== null && balance.available > 0 &&
