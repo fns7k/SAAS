@@ -853,6 +853,17 @@
   }
 }
 
+@media (min-width: 760px) and (max-height: 800px) {
+  .vit-inbox-grid { min-height: 328px; height: calc(100dvh - 202px); border-radius: 14px; }
+  .vit-inbox-queue-tools { gap: 8px; padding: 10px 11px 8px; }
+  .vit-inbox-flat-heading { min-height: 51px; padding: 8px 11px; }
+  .vit-inbox-empty--hero { gap: 10px; }
+  .vit-inbox-empty-art { scale: .85; }
+  @container vit-inbox (max-width: 850px) {
+    .vit-inbox-grid { min-height: 300px; height: calc(100dvh - 244px); }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vit-inbox-queue-skeleton span,
   .vit-inbox-spinner {

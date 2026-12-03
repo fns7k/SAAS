@@ -59,6 +59,7 @@ type Lookups = {
 const emptyLookups: Lookups = { conversations: [], contacts: [], departments: [], templates: [], wallets: [], tags: [] };
 const input = 'mt-1.5 min-h-11 w-full rounded-[10px] border border-[#dce5dd] px-3 text-sm text-[#152720]';
 const button = 'min-h-9 rounded-[10px] border border-[#dce5dd] bg-white px-3 py-1.5 text-xs font-semibold text-[#176548] disabled:opacity-50';
+const fieldLabels: Record<string, string> = { name:'Nome', email:'E-mail', phone:'Telefone', color:'Cor', content:'Conteúdo', body:'Mensagem' };
 
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -295,7 +296,7 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
 
   async function saveContact(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editing?.id || busy) return;
+    if (!editing?.id || busy || !canManage) return;
     const form = new FormData(event.currentTarget);
     setBusy(true); setError(''); setNotice('');
     try {
@@ -452,13 +453,18 @@ export function WorkspaceView({ moduleId, canManage = false }: { moduleId: strin
       <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Criar chave</button>
     </form>}
 
-    {module.fields.length > 0 && <form onSubmit={create} className={classes}>
-      {module.fields.map(field => <label className="text-xs font-semibold capitalize text-[#5d7065]" key={field}>{field}
+    {module.fields.length > 0 && (module.id !== 'contacts' || canManage) && <form onSubmit={create}
+      className={classes + (module.id === 'contacts' ? ' !p-4 lg:grid-cols-3' : '')}>
+      {module.id === 'contacts' && <h3 className="col-span-full text-sm font-semibold text-[#152720]">Novo contato</h3>}
+      {module.fields.map(field => <label className="min-w-0 text-xs font-semibold text-[#5d7065]" key={field}>{fieldLabels[field] ?? field}
         <input name={field} type={field === 'email' ? 'email' : field === 'phone' ? 'tel' : field === 'color' ? 'color' : 'text'}
           defaultValue={field === 'color' ? '#176548' : undefined}
           required={!['email','phone'].includes(field)} className={input} />
       </label>)}
-      <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Salvar</button>
+      <div className={module.id === 'contacts' ? 'col-span-full sm:justify-self-end' : 'sm:col-span-2'}>
+        <button className="min-h-10 w-full rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50"
+          disabled={busy}>{module.id === 'contacts' ? 'Criar contato' : 'Salvar'}</button>
+      </div>
     </form>}
 
     {editing && module.id === 'contacts' && canManage && <form key={editing.id} onSubmit={saveContact} className={classes}>
