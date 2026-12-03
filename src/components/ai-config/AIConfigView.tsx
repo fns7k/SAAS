@@ -51,7 +51,7 @@ function AICreditSettings({ refreshKey }: { refreshKey: number }) {
     setRequestNotice('');
     try {
       await api.requestAICreditPackage(packageCode);
-      setRequestNotice('Solicitação registrada. A equipe Circle Desk entrará em contato para confirmar o pagamento e ativar os créditos.');
+      setRequestNotice('Solicitação registrada. A equipe Circle Atendimento entrará em contato para confirmar o pagamento e ativar os créditos.');
       setHistory(await api.getAICreditHistory());
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Não foi possível solicitar o pacote.');

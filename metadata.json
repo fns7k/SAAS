@@ -1,6 +1,6 @@
 {
-  "name": "Vitazza Smart Atendimento",
-  "description": "Plataforma empresarial de atendimento automatizado com IA OpenAI, RAG sobre catálogo e sustentabilidade em vidro, triagem inteligente e central de atendimento humano.",
+  "name": "Circle Atendimento",
+  "description": "Plataforma omnichannel by Studios Circle com IA, chat no site, WhatsApp e atendimento humano.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_OPENAI_API"]
 }

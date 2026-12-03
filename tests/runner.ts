@@ -545,21 +545,21 @@ async function run() {
       slug:'oficina',name:'Oficina',active:true,planId:basicPlan.id,
       admin:{name:'Outra administradora',email:admin.email,password:'senha-oficina-testes-2026'},
     };
-    process.env.SAAS_BASE_DOMAIN = 'circledesk.com.br';
-    process.env.APP_URL = 'https://app.circledesk.com.br';
-    await call('/master/tenants',400,{ ...staff, body:{ ...newTenant, subdomain:'app.circledesk.com.br' } });
+    process.env.SAAS_BASE_DOMAIN = 'circleatendimento.com.br';
+    process.env.APP_URL = 'https://app.circleatendimento.com.br';
+    await call('/master/tenants',400,{ ...staff, body:{ ...newTenant, subdomain:'app.circleatendimento.com.br' } });
     await call('/master/tenants',400,{ ...staff, body:{ ...newTenant, planId:proPlan.id, customDomain:'circledeskatendimento.vercel.app' } });
     const second = (await call<{id:string;subdomain:string}>('/master/tenants',201,{ ...staff, body:newTenant })).data;
-    assert.equal(second.subdomain,'oficina.circledesk.com.br');
+    assert.equal(second.subdomain,'oficina.circleatendimento.com.br');
     const secondaryHost = { host:second.subdomain };
     await call('/branding',404,{ host:'dominio-desconhecido.test' });
-    for (const host of ['circledesk.com.br','app.circledesk.com.br','circledeskatendimento.vercel.app']) {
+    for (const host of ['circleatendimento.com.br','app.circleatendimento.com.br','circledeskatendimento.vercel.app']) {
       const brand = await call<{name:string}>('/branding',200,{ host });
       assert.equal(brand.data.name,'Vitazza');
     }
     const fallbackLogin = await call<{localLogin:boolean;platformLoginUrl:string}>('/public/tenants/vitazza/access',200,secondaryHost);
     assert.equal(fallbackLogin.data.localLogin,false);
-    assert.equal(fallbackLogin.data.platformLoginUrl,'https://app.circledesk.com.br/tenant-login');
+    assert.equal(fallbackLogin.data.platformLoginUrl,'https://app.circleatendimento.com.br/tenant-login');
     const otherLogin = await call<{user:User}>('/auth/login',200,{ ...secondaryHost, body:newTenant.admin });
     const otherCookie = otherLogin.response.headers.get('set-cookie')?.split(';')[0];
     assert.ok(otherCookie);
@@ -641,7 +641,7 @@ async function run() {
     await call('/master/tenants/'+second.id,200,{ ...staff,method:'PUT',body:{...tenantUpdate,name:branding.name,planId:proPlan.id,customDomain:'chat.oficina.test'} });
     assert.deepEqual((await call<{grants:unknown[];requests:unknown[]}>('/ai/credits/history',200,otherStaff)).data,
       {grants:[],requests:[]});
-    await call('/company/domains/custom',400,{...otherStaff,method:'PUT',body:{host:'reservado.circledesk.com.br'}});
+    await call('/company/domains/custom',400,{...otherStaff,method:'PUT',body:{host:'reservado.circleatendimento.com.br'}});
     await call('/company/domains/custom',200,{...otherStaff,method:'PUT',body:{host:'chat.oficina.test'}});
     await call('/branding',404,{host:'chat.oficina.test'});
     const resolveTxt = Resolver.prototype.resolveTxt;

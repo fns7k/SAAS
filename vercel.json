@@ -7,7 +7,7 @@
     "api/dispatch.ts": { "maxDuration": 60 }
   },
   "redirects": [
-    { "source": "/", "has": [{ "type": "host", "value": { "eq": "circledesk.com.br" } }], "destination": "/site", "permanent": false }
+    { "source": "/", "has": [{ "type": "host", "value": { "eq": "circleatendimento.com.br" } }], "destination": "/site", "permanent": false }
   ],
   "headers": [
     { "source": "/:path*", "headers": [

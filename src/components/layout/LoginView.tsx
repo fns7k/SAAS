@@ -22,7 +22,7 @@ const companyCodePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
   const [error, setError] = useState('');
 
-  useEffect(() => { document.title = 'Entrar | Circle Desk'; }, []);
+  useEffect(() => { document.title = 'Entrar | Circle Atendimento'; }, []);
 
   useEffect(() => {
     if (!companyCode) return;
@@ -54,7 +54,7 @@ export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
 
   return <main className="cd-workspace-login">
     <section aria-labelledby="workspace-title">
-      <div className="cd-workspace-brand"><img src="/studios-circle.svg" alt="" width="36" height="36" /> Circle Desk</div>
+      <div className="cd-workspace-brand"><img src="/studios-circle.svg" alt="" width="36" height="36" /> Circle Atendimento by Studios Circle</div>
       <h1 id="workspace-title">{companyCode ? 'Acesso da empresa' : 'Encontre sua empresa'}</h1>
       {companyCode ? <>
         <p role={error ? 'alert' : 'status'}>{error || 'Abrindo a tela de login da sua equipe…'}</p>
@@ -67,7 +67,7 @@ export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
           {error && <p className="vz-feedback" role="alert">{error}</p>}
           <button type="submit">Continuar <ArrowRight size={17} aria-hidden="true" /></button>
         </form>
-        <a href="/site">Conheça o Circle Desk</a>
+        <a href="/site">Conheça o Circle Atendimento</a>
       </>}
     </section>
     <footer>Studios Circle</footer>

@@ -24,7 +24,7 @@ const planTitles:Record<PlanSlug,string> = {
 const planBenefits:Record<PlanSlug,string[]> = {
   essencial:[
     '3.000 Créditos de IA/mês','Até 3 atendentes','Até 3 setores',
-    'Widget no site com logo e cores da empresa','Subdomínio empresa.circledesk.com.br',
+    'Widget no site com logo e cores da empresa','Subdomínio empresa.circleatendimento.com.br',
     'Base de conhecimento básica','Encaminhamento automático para atendimento humano',
   ],
   profissional:[
@@ -171,7 +171,7 @@ export function LandingPage() {
       <div className="cd-header-inner">
         <a className="cd-site-logo" href="#inicio" onClick={() => setMenuOpen(false)}>
           <img src="/studios-circle.svg" alt="" width={36} height={36} />
-          <span>Circle Desk<small>by Studios Circle</small></span>
+          <span>Circle Atendimento<small>by Studios Circle</small></span>
         </a>
         <button type="button" className="cd-menu-toggle" ref={menuButton} aria-controls="cd-navigation" aria-expanded={menuOpen}
           aria-label={menuOpen ? 'Fechar navegação' : 'Abrir navegação'} onClick={() => setMenuOpen(open => !open)}>
@@ -193,7 +193,7 @@ export function LandingPage() {
       <div className="cd-site-hero-copy">
         <p className="cd-site-kicker">Atendimento omnichannel com inteligência</p>
         <h1>Atenda com IA.<br/><span>Conquiste com pessoas.</span></h1>
-        <p>O Circle Desk reúne chat, WhatsApp, equipe humana e conhecimento da sua empresa em uma central simples de operar.</p>
+        <p>O Circle Atendimento reúne chat, WhatsApp, equipe humana e conhecimento da sua empresa em uma central simples de operar.</p>
         <div className="cd-site-hero-actions">
           <button className="cd-button" type="button" onClick={()=>openLead()}>Começar agora <ArrowRight size={17} aria-hidden="true" /></button>
           <a className="cd-button cd-button-quiet" href="#como-funciona">Ver demonstração <ArrowRight size={17} aria-hidden="true" /></a>
@@ -260,7 +260,7 @@ export function LandingPage() {
     <footer className="cd-site-footer">
       <div className="cd-footer-inner" data-reveal>
         <div className="cd-footer-brand">
-          <a className="cd-site-logo" href="#inicio"><img src="/studios-circle.svg" alt="" width={36} height={36} /><span>Circle Desk<small>by Studios Circle</small></span></a>
+          <a className="cd-site-logo" href="#inicio"><img src="/studios-circle.svg" alt="" width={36} height={36} /><span>Circle Atendimento<small>by Studios Circle</small></span></a>
           <p>Atendimento inteligente para empresas.</p>
         </div>
         <nav aria-label="Produto"><strong>Produto</strong>{navigation.map(([href, label]) => <a key={href} href={href}>{label}</a>)}</nav>

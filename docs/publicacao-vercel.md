@@ -26,13 +26,13 @@ Para adicionar outro administrador do Painel Dev, entre como administrador da Vi
 
 ## 3. Configurar a Vercel
 
-No painel da Vercel, abra o projeto **circledesk**, conectado a `fns7k/SAAS`, com branch de produção **main**. Use **Vite**, **Node.js 24**, Build Command `npm run build` e Output Directory `dist`. Em **Settings → Environment Variables → Production**, configure os valores abaixo. Use Preview com banco, domínio e segredos próprios. Mudanças nas variáveis exigem um novo deploy. [Painel da Vercel](https://vercel.com/dashboard) · [Variáveis na Vercel](https://vercel.com/docs/environment-variables/managing-environment-variables)
+No painel da Vercel, abra o projeto de produção do **Circle Atendimento**, conectado a `fns7k/SAAS`, com branch de produção **main**. Use **Vite**, **Node.js 24**, Build Command `npm run build` e Output Directory `dist`. Em **Settings → Environment Variables → Production**, configure os valores abaixo. Use Preview com banco, domínio e segredos próprios. Mudanças nas variáveis exigem um novo deploy. [Painel da Vercel](https://vercel.com/dashboard) · [Variáveis na Vercel](https://vercel.com/docs/environment-variables/managing-environment-variables)
 
 | Variável | Onde obter ou como escolher |
 |---|---|
 | `DATABASE_URL` | URL TLS de aplicação da tela **Connect** do provedor de banco |
-| `APP_URL` | `https://app.circledesk.com.br` |
-| `SAAS_BASE_DOMAIN` | `circledesk.com.br` |
+| `APP_URL` | `https://app.circleatendimento.com.br` |
+| `SAAS_BASE_DOMAIN` | `circleatendimento.com.br` |
 | `COOKIE_SECURE` | `true` |
 | `SESSION_SECRET` | Segredo aleatório de pelo menos 32 caracteres |
 | `OPENAI_API_KEY` | Chave da API OpenAI (somente no servidor) |
@@ -43,9 +43,9 @@ Enquanto os domínios estiverem pendentes de compra, mantenha `APP_URL=https://c
 
 ### Domínios e DNS
 
-1. Em **Settings → Domains**, adicione à produção `circledesk.com.br`, `app.circledesk.com.br`, `vitazza.circledesk.com.br` e `oficina.circledesk.com.br`. O código redireciona somente a raiz de `circledesk.com.br` para `/site`. Mantenha os domínios apontados para o projeto, sem redirecionamento de domínio no painel.
-2. No provedor DNS de `circledesk.com.br`, crie o registro **A** de nome `@` e os **CNAME** de nomes `app`, `vitazza` e `oficina`, copiando o destino indicado pela Vercel para cada domínio. Se solicitado, publique também o **TXT** de verificação da Vercel. Aguarde a confirmação de DNS e HTTPS em **Settings → Domains**. [Configuração de domínio](https://vercel.com/docs/domains/set-up-custom-domain)
-3. Para usar wildcard, adicione `*.circledesk.com.br` e siga o método de nameservers da Vercel. Copie os registros existentes da zona, incluindo registros de e-mail, antes de alterar a delegação no registrador. Mantenha `circledesk.com.br` e `app.circledesk.com.br` explícitos no projeto. [Wildcard na Vercel](https://vercel.com/docs/domains/troubleshooting)
+1. Em **Settings → Domains**, adicione à produção `circleatendimento.com.br`, `app.circleatendimento.com.br`, `vitazza.circleatendimento.com.br` e `oficina.circleatendimento.com.br`. O código redireciona somente a raiz de `circleatendimento.com.br` para `/site`. Mantenha os domínios apontados para o projeto, sem redirecionamento de domínio no painel.
+2. No provedor DNS de `circleatendimento.com.br`, crie o registro **A** de nome `@` e os **CNAME** de nomes `app`, `vitazza` e `oficina`, copiando o destino indicado pela Vercel para cada domínio. Se solicitado, publique também o **TXT** de verificação da Vercel. Aguarde a confirmação de DNS e HTTPS em **Settings → Domains**. [Configuração de domínio](https://vercel.com/docs/domains/set-up-custom-domain)
+3. Para usar wildcard, adicione `*.circleatendimento.com.br` e siga o método de nameservers da Vercel. Copie os registros existentes da zona, incluindo registros de e-mail, antes de alterar a delegação no registrador. Mantenha `circleatendimento.com.br` e `app.circleatendimento.com.br` explícitos no projeto. [Wildcard na Vercel](https://vercel.com/docs/domains/troubleshooting)
 4. Para `atendimento.vitazza.com.br`, adicione o host ao mesmo projeto e configure o **CNAME** de nome `atendimento` na zona `vitazza.com.br`, com o destino exibido pela Vercel. Publique o **TXT** da Vercel se solicitado e aguarde HTTPS. O TXT de vinculação ao tenant é cadastrado depois pelo Painel Dev.
 
 ### Publicar pelo Git
@@ -57,7 +57,7 @@ git status --short
 git add -u
 git add database/migrations/021_openai_provider.sql server/openai.ts server/contact-import.ts src/components/imports/ src/utils/
 git diff --cached --stat
-git commit -m "Prepara publicação do Circle Desk na Vercel"
+git commit -m "Prepara publicação do Circle Atendimento na Vercel"
 git push origin main
 ```
 
@@ -65,10 +65,10 @@ Em **Deployments**, acompanhe o deploy do commit até **Ready**. Para conferir o
 
 ### Vincular a empresa no Painel Dev
 
-1. Abra `https://app.circledesk.com.br/master` com a conta autorizada em `db:authorize`. Em **Empresas**, selecione a Vitazza ou crie a Oficina com identificador `oficina`, plano ativo e primeiro administrador.
-2. Em **Subdomínio**, salve `vitazza.circledesk.com.br` ou `oficina.circledesk.com.br` para a empresa correspondente. O painel vincula o endereço de plataforma ao tenant ao salvar. Confira o DNS e o certificado na Vercel.
+1. Abra `https://app.circleatendimento.com.br/master` com a conta autorizada em `db:authorize`. Em **Empresas**, selecione a Vitazza ou crie a Oficina com identificador `oficina`, plano ativo e primeiro administrador.
+2. Em **Subdomínio**, salve `vitazza.circleatendimento.com.br` ou `oficina.circleatendimento.com.br` para a empresa correspondente. O painel vincula o endereço de plataforma ao tenant ao salvar. Confira o DNS e o certificado na Vercel.
 3. Para domínio próprio, escolha um plano ativo com o recurso **Domínio próprio**, mantenha a assinatura ativa e salve `atendimento.vitazza.com.br` no campo **Domínio próprio**. Na zona `vitazza.com.br`, publique o TXT com nome `_vitazza.atendimento` e valor `vitazza-tenant=<tenant_id>`, copiando o valor completo mostrado no painel. Após a propagação, clique em **Verificar DNS** e confirme **Domínio verificado**.
-4. Entre no host da empresa em `/tenant-login` e configure nome, logo e cores em **Empresa**. Em `https://app.circledesk.com.br/login`, informe o identificador para conferir se o formulário abre no host correto.
+4. Entre no host da empresa em `/tenant-login` e configure nome, logo e cores em **Empresa**. Em `https://app.circleatendimento.com.br/login`, informe o identificador para conferir se o formulário abre no host correto.
 
 Compartilhe o link fixo `https://circledeskatendimento.vercel.app/login/<identificador>` com a equipe de cada empresa. Por exemplo, `/login/vitazza` abre o login da Vitazza. Se a empresa conectar um domínio próprio e verificá-lo, o mesmo link passa a levar ao novo host.
 
@@ -79,7 +79,7 @@ Compartilhe o link fixo `https://circledeskatendimento.vercel.app/login/<identif
 
 ## 5. Conferir em produção
 
-1. Confira `https://circledesk.com.br/site`, `https://app.circledesk.com.br/login` e `/master` no host do painel. Consulte `/api/v1/health` e `/api/health` para confirmar `healthy`. Uma rota desconhecida sob `/api` deve retornar JSON com HTTP 404. Confira o JavaScript em `/widget.js` e a interface em `/widget`.
+1. Confira `https://circleatendimento.com.br/site`, `https://app.circleatendimento.com.br/login` e `/master` no host do painel. Consulte `/api/v1/health` e `/api/health` para confirmar `healthy`. Uma rota desconhecida sob `/api` deve retornar JSON com HTTP 404. Confira o JavaScript em `/widget.js` e a interface em `/widget`.
 2. Cadastre um plano e uma empresa de teste própria no Painel Dev. No host da empresa, ajuste marca e boas-vindas em **Empresa**. Abra `/widget` e confirme que a mensagem chega somente à fila da empresa.
 3. No Painel Dev, troque o plano de teste por um sem Chat no site. Recarregue o widget e confira a desativação. Reative o plano anterior ao terminar o teste.
 4. Simule uma resposta na tela de IA e confirme a baixa de créditos. Com o WhatsApp conectado, envie e responda uma mensagem de teste e confira o histórico na empresa certa.

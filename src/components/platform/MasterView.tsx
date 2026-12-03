@@ -125,7 +125,7 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
         <form key={JSON.stringify(tenant ?? '')} className="grid gap-3 sm:grid-cols-2" onSubmit={saveTenant}>
           <label>Nome<input className={field} name="name" defaultValue={tenant?.name} required maxLength={120} /></label>
           <label>Identificador<input className={field} name="slug" defaultValue={tenant?.slug} required maxLength={63} pattern="[a-z0-9][a-z0-9\-]*" /></label>
-          <label>Subdomínio<input className={field} name="subdomain" defaultValue={tenant?.subdomain ?? ''} placeholder="empresa.circledesk.com.br" maxLength={253} /></label>
+          <label>Subdomínio<input className={field} name="subdomain" defaultValue={tenant?.subdomain ?? ''} placeholder="empresa.circleatendimento.com.br" maxLength={253} /></label>
           <label>Domínio próprio<input className={field} name="customDomain" defaultValue={tenant?.customDomain ?? ''} placeholder="atendimento.empresa.com.br" maxLength={253} /></label>
           <label>Plano<select className={field} name="planId" required defaultValue={tenant?.planId ?? ''}>
             <option value="">Selecione</option>

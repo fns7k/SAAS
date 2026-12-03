@@ -20,7 +20,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: strin
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('Falha ao renderizar o Circle Desk', error, info.componentStack);
+    console.error('Falha ao renderizar o Circle Atendimento', error, info.componentStack);
   }
 
   render() {
@@ -58,13 +58,13 @@ function showStartupError(message: string) {
 }
 
 window.addEventListener('error', event => {
-  console.error('Falha global ao iniciar a interface Vitazza', event.error ?? event.message);
+  console.error('Falha global ao iniciar o Circle Atendimento', event.error ?? event.message);
   showStartupError(event.message || 'Erro de JavaScript sem detalhes.');
 });
 window.addEventListener('unhandledrejection', event => {
   const reason = event.reason;
   const message = reason instanceof Error ? reason.message : String(reason);
-  console.error('Falha assíncrona não tratada na interface Vitazza', reason);
+  console.error('Falha assíncrona não tratada no Circle Atendimento', reason);
   showStartupError(message);
 });
 
