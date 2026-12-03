@@ -19,6 +19,7 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
   const [config, setConfig] = useState<Awaited<ReturnType<typeof api.getWidgetConfig>>>();
   const [session, setSession] = useState<{ conversation: WidgetCase; token?: string }>();
   const [messages, setMessages] = useState<Message[]>([]);
+  const [pendingMessage, setPendingMessage] = useState<{ content: string; createdAt: string }>();
   const [content, setContent] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -32,6 +33,7 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
   const token = session?.token;
   const status = session?.conversation.status;
   const closed = status === 'RESOLVED' || status === 'CLOSED';
+  const realtimePollMs = Math.max(1000, Math.min(config?.pollMs ?? 1200, 1200));
 
   useEffect(() => {
     let current = true;
@@ -70,9 +72,9 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
       } finally { inFlight = false; }
     };
     void refresh();
-    const timer = setInterval(refresh, config?.pollMs ?? 5000);
+    const timer = setInterval(refresh, realtimePollMs);
     return () => { live = false; clearInterval(timer); };
-  }, [id, token, busy, config?.pollMs]);
+  }, [id, token, busy, realtimePollMs]);
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -93,17 +95,27 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
   }
 
   async function send(text: string) {
-    if (!id || !text.trim() || busy || closed) return;
+    const message = text.trim();
+    if (!id || !message || busy || closed) return;
+    const previousContent = content;
     setBusy(true);
     setError('');
+    setContent('');
+    setPendingMessage({ content: message, createdAt: new Date().toISOString() });
     try {
-      await api.sendWidgetMessage(id, token, text);
-      setContent('');
-      const next = await api.getWidgetCase(id, token);
-      setSession({ conversation: next.conversation, token });
-      setMessages(next.messages);
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-    finally { setBusy(false); }
+      const result = await api.sendWidgetMessage(id, token, message);
+      const incoming = [result.message, result.aiReply].filter((item): item is Message => Boolean(item));
+      setMessages(previous => {
+        const known = new Set(previous.map(item => item.id));
+        return [...previous, ...incoming.filter(item => !known.has(item.id))];
+      });
+      if (result.handoffTriggered) setSession(previous => previous ? {
+        ...previous, conversation: { ...previous.conversation, status: 'WAITING_FOR_HUMAN' },
+      } : previous);
+    } catch (err) {
+      setContent(value => value || previousContent);
+      setError(err instanceof Error ? err.message : String(err));
+    } finally { setPendingMessage(undefined); setBusy(false); }
   }
 
   const statusLabel = config?.enabled === false ? 'Canal desativado' :
@@ -237,6 +249,13 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
                   </article>
                 );
               })}
+              {pendingMessage && <article className="vt-widget__message vt-widget__message--client vt-widget__message--pending">
+                <div className="vt-widget__bubble">
+                  <div className="vt-widget__message-meta"><strong>Você</strong>
+                    <time dateTime={pendingMessage.createdAt}>{timeFormat.format(new Date(pendingMessage.createdAt))}</time></div>
+                  <p>{pendingMessage.content}</p>
+                </div>
+              </article>}
               {busy && !closed && <div className="vt-widget__sending" role="status"><LoaderCircle className="vt-widget__spin" size={15} aria-hidden="true" /> Enviando mensagem…</div>}
             </div>
             {!closed && config?.enabled && <div className="vt-widget__composer">

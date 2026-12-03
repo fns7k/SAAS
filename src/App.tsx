@@ -29,6 +29,7 @@ const MasterView = lazy(() => import('./components/platform/MasterView').then(mo
 
 const checkingAI: AIStatus = { label: 'OpenAI', detail: 'Consultando status da IA', state: 'unknown' };
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' });
+const BACKGROUND_REFRESH_MS = 30_000;
 
 export default function App() {
   const shell = useRef<HTMLDivElement>(null);
@@ -87,9 +88,17 @@ export default function App() {
       } finally { inFlight = false; }
     };
     void refresh();
-    const timer = setInterval(refresh, pollMs);
-    return () => { current = false; clearInterval(timer); };
-  }, [userId, inboxAccess, staffDirectoryAccess, pollMs, master]);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    const timer = setInterval(refreshWhenVisible, BACKGROUND_REFRESH_MS);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      current = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, [userId, inboxAccess, staffDirectoryAccess, master]);
 
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 1024px)');

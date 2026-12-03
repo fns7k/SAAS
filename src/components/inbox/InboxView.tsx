@@ -58,6 +58,7 @@ function EmptyChat({ loading, failed, retry }: { loading: boolean; failed: boole
 
 export function InboxView({ currentUser, users, pollMs }: { currentUser: User; users: User[]; pollMs: number }) {
   const inbox = useRef<HTMLElement>(null);
+  const realtimePollMs = Math.max(1000, Math.min(pollMs, 1500));
   useViewportEntrance(inbox, [
     '.vit-inbox-message', '.vit-inbox-list > li', '.vit-inbox-chat-header',
     '.vit-inbox-case-profile', '.vit-inbox-case-group', '.vit-inbox-empty-art',
@@ -106,9 +107,9 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
       finally { pending = false; if (live) setLoading(false); }
     };
     const delay = setTimeout(load, 200);
-    const timer = setInterval(load, pollMs);
+    const timer = setInterval(load, realtimePollMs);
     return () => { live = false; clearTimeout(delay); clearInterval(timer); };
-  }, [filter, search, refresh, pollMs, sector]);
+  }, [filter, search, refresh, realtimePollMs, sector]);
 
   useEffect(() => {
     if (!selected || busy) return;
@@ -131,9 +132,9 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
       finally { pending = false; }
     };
     void load();
-    const timer = setInterval(load, pollMs);
+    const timer = setInterval(load, realtimePollMs);
     return () => { live = false; clearInterval(timer); };
-  }, [selected, refresh, pollMs, busy]);
+  }, [selected, refresh, realtimePollMs, busy]);
 
   const active = detail?.conversation.id === selected ? detail : undefined;
   const lastMessage = active?.messages.at(-1)?.id;
