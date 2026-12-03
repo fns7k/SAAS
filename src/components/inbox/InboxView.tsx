@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRightLeft, BookOpen, ChevronRight, CircleCheck, Clock3, Inbox, Info, ListFilter, LockKeyhole, MessageCircle, MessagesSquare, PanelRight, Search, Send, Sparkles, StickyNote, UserRound } from 'lucide-react';
 import { api } from '../../api/client';
 import type { ChannelType, Conversation, ConversationStatus, Disposition, HandoffReasonType, User } from '../../types';
+import { useViewportEntrance } from '../../animations';
 import './inbox.css';
 
 const statuses: Record<ConversationStatus, string> = {
@@ -56,6 +57,8 @@ function EmptyChat({ loading, failed, retry }: { loading: boolean; failed: boole
 }
 
 export function InboxView({ currentUser, users, pollMs }: { currentUser: User; users: User[]; pollMs: number }) {
+  const inbox = useRef<HTMLElement>(null);
+  useViewportEntrance(inbox, '.vit-inbox-message');
   const [list, setList] = useState<Conversation[]>([]);
   const [filter, setFilter] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -176,7 +179,7 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
     setPane('chat');
   }
 
-  return <section className="vit-inbox" aria-label="Caixa de entrada">
+  return <section ref={inbox} className="vit-inbox" aria-label="Caixa de entrada">
     {(actionError || detailError) && <div role="alert" className="vit-inbox-error"><Info size={17} />{actionError || detailError}</div>}
 
     <div className="vit-inbox-mobile">

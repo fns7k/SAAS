@@ -2,12 +2,13 @@ import {
   BookOpen, Bot, Building2, ChartNoAxesCombined, CreditCard, FileCheck2, History,
   ArrowUpRight, ChevronDown, MessagesSquare, Package, Plug, ShieldCheck, SlidersHorizontal, X, Users, Ticket, Send, Workflow, ChartNoAxesColumn,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { UserRole } from '../../types';
 import { Brand } from './Brand';
 import { useBrand } from './TenantBrand';
 import type { PlanAccess, PlanFeatures } from '../../api/client';
 import { canAccessModule } from '../../moduleAccess';
+import { useViewportEntrance } from '../../animations';
 
 const sections = [
   { name: 'Atendimento', items: [
@@ -70,6 +71,8 @@ interface SidebarProps {
 }
 
 export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, onClose, plan, platformAdmin,permissions }: SidebarProps) {
+  const sidebar = useRef<HTMLElement>(null);
+  useViewportEntrance(sidebar, '.vz-nav-group > button:not(.vz-nav-section-toggle)');
   const { brand } = useBrand();
   const activeSection = sections.find(section => section.items.some(item => item.id === currentView))?.name;
   const [openSections, setOpenSections] = useState<Set<string>>(() => new Set(activeSection ? [activeSection] : []));
@@ -83,7 +86,7 @@ export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, on
     return next;
   });
   return (
-    <aside className="vz-sidebar">
+    <aside ref={sidebar} className="vz-sidebar">
       <div className="vz-sidebar-brand">
         <Brand inverse showSubtitle={false} />
         {onClose && <button type="button" className="vz-icon-button" aria-label="Fechar menu" onClick={onClose}><X size={19} /></button>}

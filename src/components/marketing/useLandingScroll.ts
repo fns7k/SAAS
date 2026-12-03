@@ -1,4 +1,5 @@
-import { useEffect, useRef, type MouseEvent } from 'react';
+﻿import { useEffect, useRef, type MouseEvent } from 'react';
+import { gsap } from 'gsap';
 
 const scrollKeys = new Set(['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' ']);
 
@@ -11,9 +12,8 @@ export function useLandingScroll() {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
     const hash = link?.getAttribute('href');
-    const section = hash ? document.getElementById(hash.slice(1)) : null;
-    if (!hash || !section || !event.currentTarget.contains(section)) return;
-    const target = section;
+    const target = hash ? document.getElementById(hash.slice(1)) : null;
+    if (!hash || !target || !event.currentTarget.contains(target)) return;
 
     cancelScroll.current?.();
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -25,36 +25,31 @@ export function useLandingScroll() {
     const start = window.scrollY;
     const offset = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
     const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-    const end = Math.max(0, Math.min(maxScroll, start + section.getBoundingClientRect().top - offset));
-    const distance = end - start;
-    if (Math.abs(distance) < 2) {
-      section.focus({ preventScroll: true });
+    const end = Math.max(0, Math.min(maxScroll, start + target.getBoundingClientRect().top - offset));
+    const distance = Math.abs(end - start);
+    if (distance < 2) {
+      target.focus({ preventScroll: true });
       return;
     }
 
-    const duration = Math.min(1200, Math.max(560, 380 + Math.abs(distance) * 0.26));
     const listeners = new AbortController();
-    let frame = 0;
-    let started: number | undefined;
-
-    function cancel() {
-      cancelAnimationFrame(frame);
+    const position = { top: start };
+    const animation = gsap.to(position, {
+      top: end,
+      duration: gsap.utils.clamp(0.45, 0.95, 0.36 + distance * 0.00022),
+      ease: 'power2.inOut',
+      onUpdate: () => window.scrollTo({ top: position.top, behavior: 'instant' }),
+      onComplete: () => {
+        listeners.abort();
+        cancelScroll.current = undefined;
+        target.focus({ preventScroll: true });
+      },
+    });
+    const cancel = () => {
+      animation.kill();
       listeners.abort();
       cancelScroll.current = undefined;
-    }
-
-    function tick(now: number) {
-      started ??= now;
-      const progress = Math.min(1, (now - started) / duration);
-      const eased = (1 - Math.cos(Math.PI * progress)) / 2;
-      window.scrollTo({ top: start + distance * eased, behavior: 'instant' });
-      if (progress < 1) {
-        frame = requestAnimationFrame(tick);
-      } else {
-        cancel();
-        target.focus({ preventScroll: true });
-      }
-    }
+    };
 
     cancelScroll.current = cancel;
     const options = { passive: true, signal: listeners.signal };
@@ -65,6 +60,5 @@ export function useLandingScroll() {
       if (scrollKeys.has(event.key)) cancel();
     }, options);
     motion.addEventListener('change', cancel, options);
-    frame = requestAnimationFrame(tick);
   };
 }

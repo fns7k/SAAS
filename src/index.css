@@ -269,6 +269,7 @@ button:disabled { cursor: not-allowed; }
 .vz-sector-picker-options input { flex: none; }
 .vz-section-note { padding: 13px; border-radius: 10px; background: #f4f7f3; color: var(--vz-muted); font-size: 13px; }
 
+dialog[data-motion-dialog]::backdrop { opacity: var(--dialog-backdrop-opacity, 1); }
 .vz-drawer { position: fixed; border: 0; }
 .vz-drawer::backdrop { background: #0c221ab3; backdrop-filter: blur(3px); }
 body:has(.vz-drawer[open]) { overflow: hidden; }

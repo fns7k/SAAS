@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowRight, ArrowUp, Bot, Check, ChevronDown, Menu, MessageSquare, Palette, Send, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, Bot, Check, ChevronDown, LoaderCircle, Menu, MessageSquare, Palette, Send, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
 import { Modal } from '../layout/Modal';
 import { useLandingScroll } from './useLandingScroll';
+import { useLandingReveal } from './useLandingReveal';
+import { LandingDemo } from './LandingDemo';
 import './landing.css';
 
 type Plan = {
@@ -91,6 +93,8 @@ export function LandingPage() {
   const [busy,setBusy] = useState(false);
   const [leadError,setLeadError] = useState('');
   const orderedPlans = planOrder.map(slug=>plans.find(plan=>plan.slug===slug)).filter(isMarketingPlan);
+  const mockup = useRef<HTMLDivElement>(null);
+  useLandingReveal(site, mockup, menuOpen);
 
   function openLead(planSlug = '', packageCode:ExtraPackageCode|'' = '') {
     setSelectedPlanSlug(planSlug);
@@ -118,18 +122,6 @@ export function LandingPage() {
 
   useEffect(() => { void loadPlans(); }, []);
 
-  useEffect(() => {
-    if (!('IntersectionObserver' in window) || CSS.supports('animation-timeline: view()')) return;
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        entry.target.setAttribute('data-visible', '');
-        observer.unobserve(entry.target);
-      }
-    }, { rootMargin: '0px 0px 48px' });
-    site.current?.querySelectorAll('[data-reveal]:not([data-visible])').forEach(element => observer.observe(element));
-    return () => observer.disconnect();
-  }, [plansLoading, plans.length]);
 
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -187,32 +179,40 @@ export function LandingPage() {
           </div>
         </div>
       </div>
+      <div className="cd-reading-progress" aria-hidden="true" />
     </header>
     <main>
     <section className="cd-site-hero">
       <div className="cd-site-hero-copy">
         <p className="cd-site-kicker">Atendimento omnichannel com inteligência</p>
-        <h1>Atenda com IA.<br/><span>Conquiste com pessoas.</span></h1>
+        <h1><span className="cd-hero-line"><span>Atenda com IA.</span></span>{' '}<span className="cd-hero-line cd-hero-line-accent"><span>Conquiste com pessoas.</span></span></h1>
         <p>O Circle Atendimento reúne chat, WhatsApp, equipe humana e conhecimento da sua empresa em uma central simples de operar.</p>
         <div className="cd-site-hero-actions">
           <button className="cd-button" type="button" onClick={()=>openLead()}>Começar agora <ArrowRight size={17} aria-hidden="true" /></button>
-          <a className="cd-button cd-button-quiet" href="#como-funciona">Ver demonstração <ArrowRight size={17} aria-hidden="true" /></a>
+          <a className="cd-button cd-button-quiet" href="#demonstracao">Ver demonstração <ArrowRight size={17} aria-hidden="true" /></a>
         </div>
         <div className="cd-trust"><ShieldCheck size={16}/> Dados isolados por empresa · White-Label</div>
       </div>
-      <div className="cd-mockup"><div className="cd-mockup-top"><i/><i/><i/><b>Central Humana</b></div><div className="cd-mockup-body"><aside><i/><i/><i/><i/></aside><div><small>ATENDIMENTO EM ANDAMENTO</small><h3>Como podemos ajudar?</h3><div className="cd-chat-line"/><div className="cd-chat-line short"/><div className="cd-chat-card"><Bot size={16}/> IA respondeu com base no catálogo</div></div></div></div>
+      <LandingDemo mockup={mockup} />
     </section>
-    <section className="cd-site-strip"><div data-reveal><strong>Menos espera.</strong><span>Respostas mais rápidas.</span></div><div data-reveal><strong>24/7 com IA.</strong><span>Humano quando importa.</span></div><div data-reveal><strong>Uma operação.</strong><span>Todos os setores conectados.</span></div></section>
+    <section className="cd-site-strip"><div data-reveal><strong data-reveal-detail>Menos espera.</strong><span>Respostas mais rápidas.</span></div><div data-reveal><strong data-reveal-detail>24/7 com IA.</strong><span>Humano quando importa.</span></div><div data-reveal><strong data-reveal-detail>Uma operação.</strong><span>Todos os setores conectados.</span></div></section>
     <section id="recursos" className="cd-site-section" tabIndex={-1}>
-      <div data-reveal><p className="cd-site-kicker">Tudo em um só lugar</p><h2>Uma plataforma que acompanha<br/>o ritmo da sua empresa.</h2></div>
-      <div className="cd-feature-grid-light">{features.map(([title,description,Icon])=><article key={title} data-reveal><span><Icon size={20} aria-hidden="true" /></span><h3>{title}</h3><p>{description}</p></article>)}</div>
+      <div className="cd-section-heading" data-reveal><p className="cd-site-kicker">Tudo em um só lugar</p><h2>Uma plataforma que acompanha<br/>o ritmo da sua empresa.</h2></div>
+      <div className="cd-feature-grid-light">
+        <div className="cd-feature-connections" aria-hidden="true"><span/><span/><span/><span/><span/></div>
+        {features.map(([title,description,Icon]) => <article key={title}>
+          <span className="cd-feature-icon"><Icon size={20} aria-hidden="true" /></span>
+          <h3>{title}</h3>
+          <p>{description}</p>
+        </article>)}
+      </div>
     </section>
     <section id="como-funciona" className="cd-site-section cd-how" tabIndex={-1}>
-      <div data-reveal><p className="cd-site-kicker">Como funciona</p><h2>Do primeiro acesso ao atendimento<br/>em poucos passos.</h2></div>
-      <div className="cd-steps"><div data-reveal><b>01</b><h3>Crie sua empresa</h3><p>Personalize logo, cores, setores e equipe.</p></div><div data-reveal><b>02</b><h3>Conecte seu conhecimento</h3><p>Adicione documentos, produtos e canais.</p></div><div data-reveal><b>03</b><h3>Atenda e cresça</h3><p>IA e equipe trabalham juntas.</p></div></div>
+      <div className="cd-section-heading" data-reveal><p className="cd-site-kicker">Como funciona</p><h2>Do primeiro acesso ao atendimento<br/>em poucos passos.</h2></div>
+      <div className="cd-steps"><div data-reveal><b data-reveal-detail>01</b><h3>Crie sua empresa</h3><p>Personalize logo, cores, setores e equipe.</p></div><div data-reveal><b data-reveal-detail>02</b><h3>Conecte seu conhecimento</h3><p>Adicione documentos, produtos e canais.</p></div><div data-reveal><b data-reveal-detail>03</b><h3>Atenda e cresça</h3><p>IA e equipe trabalham juntas.</p></div></div>
     </section>
     <section id="planos" className="cd-site-section" tabIndex={-1}>
-      <div data-reveal><p className="cd-site-kicker">Planos para cada momento</p><h2>Comece do seu jeito.</h2></div>
+      <div className="cd-section-heading" data-reveal><p className="cd-site-kicker">Planos para cada momento</p><h2>Comece do seu jeito.</h2></div>
       <div className="cd-plans" aria-busy={plansLoading}>
         {plansLoading ? <p role="status">Carregando planos...</p> : plansError ?
           <div role="alert"><p>{plansError}</p><button className="cd-button mt-3" type="button" onClick={()=>void loadPlans()}>Tentar novamente</button></div> :
@@ -235,13 +235,13 @@ export function LandingPage() {
         <p>Quando o saldo mensal acabar, é possível comprar recargas avulsas de Créditos de IA. Os créditos extras não expiram.</p>
         <p>Os valores exibidos são mensais. A plataforma não oferece contratação anual neste momento; consulte a equipe sobre condições de implantação em contratos anuais.</p>
       </div>}
-      <div id="creditos-extras" data-reveal className="mt-10 rounded-2xl border border-blue-100 bg-blue-50 p-6">
+      <div id="creditos-extras" className="mt-10 rounded-2xl border border-blue-100 bg-blue-50 p-6">
         <p className="cd-site-kicker">Créditos que não expiram</p>
         <h3 className="mt-2 text-2xl font-bold">Pacotes Extras de Créditos de IA</h3>
         <p className="mt-2 max-w-2xl text-sm text-slate-600">Ao terminar o saldo mensal, os créditos extras entram automaticamente no consumo. Eles não expiram e são usados depois da franquia mensal.</p>
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          {extraPackages.map(pack=><article key={pack.code} className="rounded-xl border border-blue-100 bg-white p-5">
-            <h4 className="font-bold">+{pack.credits.toLocaleString('pt-BR')} Créditos de IA</h4>
+          {extraPackages.map(pack=><article key={pack.code} className="rounded-xl border border-blue-100 bg-white p-5" data-reveal>
+            <h4 className="font-bold" data-reveal-detail>+{pack.credits.toLocaleString('pt-BR')} Créditos de IA</h4>
             <p className="mt-2 text-2xl font-extrabold text-blue-700">{currency.format(pack.priceCents/100)}</p>
             <p className="text-sm text-slate-600">Recarga única · não expira</p>
             <button type="button" className="cd-button cd-plan-action mt-4" onClick={()=>openLead('',pack.code)}>Solicitar pacote <ArrowRight size={16} aria-hidden="true"/></button>
@@ -250,7 +250,7 @@ export function LandingPage() {
       </div>
     </section>
     <section id="faq" className="cd-site-section cd-faq" tabIndex={-1}>
-      <div data-reveal><p className="cd-site-kicker">Perguntas frequentes</p><h2>Você pergunta.<br/>A gente explica.</h2></div>
+      <div className="cd-section-heading" data-reveal><p className="cd-site-kicker">Perguntas frequentes</p><h2>Você pergunta.<br/>A gente explica.</h2></div>
       {faqs.map(([question,answer])=><details className="cd-faq-item" key={question} name="cd-faq" data-reveal>
         <summary>{question}<ChevronDown size={18} aria-hidden="true" /></summary>
         <p>{answer}</p>
@@ -258,34 +258,34 @@ export function LandingPage() {
     </section>
     </main>
     <footer className="cd-site-footer">
-      <div className="cd-footer-inner" data-reveal>
-        <div className="cd-footer-brand">
+      <div className="cd-footer-inner">
+        <div className="cd-footer-brand" data-reveal>
           <a className="cd-site-logo" href="#inicio"><img src="/studios-circle.svg" alt="" width={36} height={36} /><span>Circle Atendimento<small>by Studios Circle</small></span></a>
           <p>Atendimento inteligente para empresas.</p>
         </div>
-        <nav aria-label="Produto"><strong>Produto</strong>{navigation.map(([href, label]) => <a key={href} href={href}>{label}</a>)}</nav>
-        <nav aria-label="Acessos"><strong>Acessos</strong><a href="/login">Entrar na plataforma</a><a href="/widget">Widget de atendimento</a><button type="button" onClick={() => openLead()}>Solicitar demonstração</button></nav>
-        <div className="cd-footer-bottom">
+        <nav aria-label="Produto" data-reveal><strong>Produto</strong>{navigation.map(([href, label]) => <a key={href} href={href}>{label}</a>)}</nav>
+        <nav aria-label="Acessos" data-reveal><strong>Acessos</strong><a href="/login">Entrar na plataforma</a><a href="/widget">Widget de atendimento</a><button type="button" onClick={() => openLead()}>Solicitar demonstração</button></nav>
+        <div className="cd-footer-bottom" data-reveal>
           <small>© {new Date().getFullYear()} Studios Circle</small>
           <a href="#inicio">Voltar ao topo <ArrowUp size={15} aria-hidden="true" /></a>
         </div>
       </div>
     </footer>
-    {modal&&<Modal className="cd-lead-dialog" label="Solicite uma demonstração" onClose={closeModal}><form className="cd-lead-form" onSubmit={submit}>
+    {modal&&<Modal className="cd-lead-dialog" label="Solicite uma demonstração" onClose={closeModal}><form className="cd-lead-form" onSubmit={submit} aria-busy={busy}>
       <button type="button" className="cd-close" onClick={closeModal} aria-label="Fechar"><X size={20} aria-hidden="true" /></button>
-      {sent ? <><Sparkles size={30} aria-hidden="true"/><h2>Recebemos seu interesse!</h2><p>Nosso time entrará em contato.</p><button className="cd-button" type="button" onClick={closeModal}>Fechar</button></> :
+      {sent ? <div className="cd-lead-success" data-reveal role="status" aria-live="polite"><Sparkles size={30} aria-hidden="true"/><h2>Recebemos seu interesse!</h2><p>Nosso time entrará em contato.</p><button className="cd-button" type="button" onClick={closeModal}>Fechar</button></div> :
         <><p className="cd-site-kicker">Fale com nosso time</p><h2>Solicite uma demonstração</h2>
           {leadError&&<p role="alert">{leadError}</p>}
-          <input name="name" placeholder="Seu nome" required maxLength={160}/>
-          <input name="company" placeholder="Nome da empresa" required maxLength={160}/>
-          <input name="whatsapp" placeholder="WhatsApp" required maxLength={40}/>
-          <input name="email" type="email" placeholder="E-mail corporativo" required/>
-          <select name="planSlug" value={selectedPlanSlug} onChange={event=>{setSelectedPlanSlug(event.target.value);setSelectedExtraPackage('');}}><option value="">Plano de interesse</option>{orderedPlans.map(plan=><option value={plan.slug} key={plan.id}>{plan.name}</option>)}</select>
-          <select name="extraPackage" value={selectedExtraPackage} onChange={event=>{setSelectedExtraPackage(event.target.value as ExtraPackageCode|'');if(event.target.value)setSelectedPlanSlug('');}}>
+          <input name="name" aria-label="Seu nome" placeholder="Seu nome" required maxLength={160}/>
+          <input name="company" aria-label="Nome da empresa" placeholder="Nome da empresa" required maxLength={160}/>
+          <input name="whatsapp" aria-label="WhatsApp" placeholder="WhatsApp" required maxLength={40}/>
+          <input name="email" aria-label="E-mail corporativo" type="email" placeholder="E-mail corporativo" required/>
+          <select name="planSlug" aria-label="Plano de interesse" value={selectedPlanSlug} onChange={event=>{setSelectedPlanSlug(event.target.value);setSelectedExtraPackage('');}}><option value="">Plano de interesse</option>{orderedPlans.map(plan=><option value={plan.slug} key={plan.id}>{plan.name}</option>)}</select>
+          <select name="extraPackage" aria-label="Pacote extra opcional" value={selectedExtraPackage} onChange={event=>{setSelectedExtraPackage(event.target.value as ExtraPackageCode|'');if(event.target.value)setSelectedPlanSlug('');}}>
             <option value="">Pacote extra (opcional)</option>{extraPackages.map(pack=><option key={pack.code} value={pack.code}>+{pack.credits.toLocaleString('pt-BR')} créditos · {currency.format(pack.priceCents/100)}</option>)}
           </select>
-          <textarea name="message" placeholder="Conte sobre sua operação" rows={3} maxLength={4000}/>
-          <button className="cd-button" type="submit" disabled={busy}>{busy?'Enviando...':'Enviar solicitação'} <ArrowRight size={16} aria-hidden="true" /></button>
+          <textarea name="message" aria-label="Conte sobre sua operação" placeholder="Conte sobre sua operação" rows={3} maxLength={4000}/>
+          <button className="cd-button" type="submit" disabled={busy}>{busy?<LoaderCircle className="cd-spinner" size={16} aria-hidden="true"/>:<ArrowRight size={16} aria-hidden="true" />}{busy?'Enviando...':'Enviar solicitação'}</button>
         </>}
     </form></Modal>}
   </div>;

@@ -11,6 +11,8 @@ import { useBrand } from '../layout/TenantBrand';
 
 const timeFormat = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
+import { useEntrance, useViewportEntrance } from '../../animations';
+
 export function WidgetSimulator({ embedded = false, compact = false }: { embedded?: boolean; compact?: boolean }) {
   const { brand } = useBrand();
   const logo = brand.logoUrl || (brand.slug === 'vitazza' ? symbol : undefined);
@@ -22,6 +24,9 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
   const [error, setError] = useState('');
   const [rated, setRated] = useState(false);
   const [restoring, setRestoring] = useState(embedded);
+  const widget = useRef<HTMLElement>(null);
+  useEntrance(widget, '.vt-widget__brand-icon, .vt-widget__brand');
+  useViewportEntrance(widget, '.vt-widget__welcome, .vt-widget__message, .vt-widget__feedback-fields');
   const log = useRef<HTMLDivElement>(null);
   const id = session?.conversation.id;
   const token = session?.token;
@@ -130,7 +135,7 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
   }
 
   return (
-    <section className={`vt-widget ${embedded ? 'vt-widget--embedded' : compact ? 'vt-widget--compact' : 'vt-widget--workspace'}`}>
+    <section ref={widget} className={`vt-widget ${embedded ? 'vt-widget--embedded' : compact ? 'vt-widget--compact' : 'vt-widget--workspace'}`}>
       {!embedded && !compact && (
         <aside className="vt-widget__guide">
           <span className="vt-widget__eyebrow"><span /> Canal web</span>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, type FormEvent } from 'react';
+import { lazy, Suspense, useRef, useState, useEffect, type FormEvent } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { Navbar, type AIStatus } from './components/layout/Navbar';
 import { Sidebar, getView, navViews, viewAvailable, type NavView } from './components/layout/Sidebar';
@@ -10,6 +10,7 @@ import type { User } from './types';
 import hero from './assets/vitazza-folhas-1496t-vd.webp';
 import { useBrand } from './components/layout/TenantBrand';
 import { canAccessModule } from './moduleAccess';
+import { useScrollReveal } from './components/layout/useScrollReveal';
 
 const InboxView = lazy(() => import('./components/inbox/InboxView').then(module => ({ default: module.InboxView })));
 const WidgetSimulator = lazy(() => import('./components/widget/WidgetSimulator').then(module => ({ default: module.WidgetSimulator })));
@@ -30,6 +31,7 @@ const checkingAI: AIStatus = { label: 'OpenAI', detail: 'Consultando status da I
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' });
 
 export default function App() {
+  const shell = useRef<HTMLDivElement>(null);
   const { brand } = useBrand();
   const master = ['/master','/dev'].includes(location.pathname.replace(/\/$/,''));
   const [requestedView, setView] = useState<NavView>('inbox');
@@ -45,6 +47,7 @@ export default function App() {
   const userId = user?.id;
   const inboxAccess = Boolean(user && canAccessModule(user, 'inbox'));
   const staffDirectoryAccess = Boolean(user && (inboxAccess || canAccessModule(user, 'handover')));
+  useScrollReveal(shell, `${userId ?? ''}:${requestedView}`);
 
   useEffect(() => {
     api.me().then(setUser).catch(err => {
@@ -157,7 +160,7 @@ export default function App() {
   const page = getView(view);
   const inbox = hasViews && view === 'inbox';
 
-  return <div className="vz-shell">
+  return <div ref={shell} className="vz-shell">
     <a className="vz-skip" href="#main-content">Ir para o conteúdo</a>
     <div className="vz-sidebar-desktop"><Sidebar {...navProps} /></div>
     {menuOpen && <Modal label="Menu da plataforma" className="vz-drawer" onClose={() => setMenuOpen(false)}>
@@ -172,7 +175,7 @@ export default function App() {
       }} />
       <main className="vz-main" id="main-content">
         {error && <p role="alert" className="vz-feedback">{error}</p>}
-        <header className={inbox ? 'vz-page-heading vz-inbox-hero' : 'vz-page-heading'}>
+        <header key={view} className={inbox ? 'vz-page-heading vz-inbox-hero' : 'vz-page-heading'}>
           {inbox && brand.slug === 'vitazza' && <img src={hero} alt="" width={1200} height={800} />}
           <div className="vz-heading-copy">
             {inbox && <p className="vz-heading-date"><CalendarDays size={14} aria-hidden="true" /> {dateFormat.format(new Date())}</p>}
@@ -180,7 +183,7 @@ export default function App() {
             {hasViews && <p>{page.description}</p>}
           </div>
         </header>
-        <div className="vz-page-content" data-view={hasViews ? view : undefined}>
+        <div key={view} className="vz-page-content" data-view={hasViews ? view : undefined}>
           {hasViews ? <Suspense fallback={<p role="status" className="vz-module-card">Carregando módulo…</p>}>{pages[view]}</Suspense> : <p className="vz-module-card">{plan === undefined ? 'Verificando os módulos disponíveis…' :
             'Seu perfil não tem acesso aos módulos disponíveis. Fale com a administração da empresa.'}</p>}
         </div>

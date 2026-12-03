@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEntrance } from '../../animations';
 import { api, type AICreditPackageRequest, type CommercialLead, type PlanFeatures, type PlanRecord, type TenantRecord } from '../../api/client';
 
 export const featureLabels: Record<keyof PlanFeatures,string> = {
@@ -11,6 +12,8 @@ const get = (form:FormData, key:string) => String(form.get(key) ?? '').trim();
 const number = (form:FormData, key:string) => get(form,key) === '' ? null : Number(get(form,key));
 
 export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
+  const panel = useRef<HTMLElement>(null);
+  useEntrance(panel, ':scope > header, :scope > section');
   const [tenants,setTenants] = useState<TenantRecord[]>([]);
   const [plans,setPlans] = useState<PlanRecord[]>([]);
   const [leads,setLeads] = useState<CommercialLead[]>([]);
@@ -106,7 +109,7 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
     });
   }
 
-  return <main className="vz-platform mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+  return <main ref={panel} className="vz-platform mx-auto max-w-6xl space-y-5 p-4 md:p-8">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-semibold">Administração da plataforma</h1>
       <div className="flex gap-4"><a href="/" className="underline">Ir para atendimento</a>

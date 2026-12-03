@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, MapPin } from 'lucide-react';
 import { api } from '../../api/client';
 import hero from '../../assets/vitazza-folhas-1496t-vd.webp';
 import { Brand } from './Brand';
 import { useBrand } from './TenantBrand';
+import { useEntrance } from '../../animations';
 import './workspace-login.css';
 
 async function companyLoginUrl(company: string) {
@@ -20,6 +21,8 @@ const companyLookupError = (failure: unknown) =>
 const companyCodePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
+  const page = useRef<HTMLElement>(null);
+  useEntrance(page, 'section > .cd-workspace-brand, section > h1, section > p, section > form');
   const [error, setError] = useState('');
 
   useEffect(() => { document.title = 'Entrar | Circle Atendimento'; }, []);
@@ -52,7 +55,7 @@ export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
     location.assign('/login/' + company);
   }
 
-  return <main className="cd-workspace-login">
+  return <main ref={page} className="cd-workspace-login">
     <section aria-labelledby="workspace-title">
       <div className="cd-workspace-brand"><img src="/studios-circle.svg" alt="" width="36" height="36" /> Circle Atendimento by Studios Circle</div>
       <h1 id="workspace-title">{companyCode ? 'Acesso da empresa' : 'Encontre sua empresa'}</h1>
@@ -79,11 +82,13 @@ export function LoginView({ busy, error, onSubmit }: {
   error: string;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  const page = useRef<HTMLElement>(null);
+  useEntrance(page, '.vz-login-content, .vz-login-visual');
   const [visible, setVisible] = useState(false);
   const { brand } = useBrand();
   const EyeIcon = visible ? EyeOff : Eye;
 
-  return <main className="vz-login">
+  return <main ref={page} className="vz-login">
     <section className="vz-login-content">
       <Brand showSubtitle={false} />
       <form className="vz-login-form" onSubmit={onSubmit} aria-busy={busy}>
