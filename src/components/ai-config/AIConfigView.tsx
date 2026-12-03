@@ -100,10 +100,10 @@ function AICreditSettings({ refreshKey }: { refreshKey: number }) {
       <h2 className="vz-module-title" id="ai-credits-heading">Créditos de Atendimento IA</h2>
       {error && <p role="alert" className="vz-feedback">{error}</p>}
       {requestNotice && <p role="status" className="vz-feedback">{requestNotice}</p>}
-      {planLoading && <p role="status" className="text-sm text-slate-600">Carregando plano vigente…</p>}
-      {planError && <p role="alert" className="text-sm text-red-700">{planError}</p>}
-      {!planLoading && !planError && !currentPlan && <p role="status" className="text-sm text-slate-600">Nenhum plano ativo vinculado a esta empresa.</p>}
-      {currentPlan && <p className="text-sm text-slate-600">
+      {planLoading && <p role="status" className="text-sm text-muted-foreground">Carregando plano vigente…</p>}
+      {planError && <p role="alert" className="text-sm text-status-danger-foreground">{planError}</p>}
+      {!planLoading && !planError && !currentPlan && <p role="status" className="text-sm text-muted-foreground">Nenhum plano ativo vinculado a esta empresa.</p>}
+      {currentPlan && <p className="text-sm text-muted-foreground">
         Plano atual: <strong>{currentPlan.name}</strong> · {currentPlan.slug === 'enterprise' ? 'a partir de ' : ''}
         {formatBRL.format(currentPlan.monthlyPriceCents / 100)}/mês
         {currentPlan.setupFeeCents == null ? ' · implantação sob consulta' :
@@ -136,7 +136,7 @@ function AICreditSettings({ refreshKey }: { refreshKey: number }) {
           <div className="mt-3 flex flex-wrap gap-2">
             {aiCreditPackageCodes.map(code => {
               const pack = aiCreditPackages[code];
-              return <button key={code} type="button" className="rounded-lg border bg-white px-3 py-2 text-sm"
+              return <button key={code} type="button" className="rounded-lg border bg-card px-3 py-2 text-sm"
                 disabled={requestingPackage!==null} onClick={()=>void requestPackage(code)}>
                 {requestingPackage===code?'Enviando solicitação…':
                   `Solicitar ${formatCreditNumber.format(pack.credits)} por ${formatBRL.format(pack.priceCents/100)}`}
@@ -151,14 +151,14 @@ function AICreditSettings({ refreshKey }: { refreshKey: number }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <h3 className="font-semibold">Histórico de créditos extras concedidos</h3>
-            {!history?.grants.length && <p className="text-sm text-slate-500">Nenhuma concessão registrada.</p>}
+            {!history?.grants.length && <p className="text-sm text-muted-foreground">Nenhuma concessão registrada.</p>}
             {history?.grants.map(grant=><p key={grant.id} className="text-sm">
               +{formatCreditNumber.format(grant.credits)} · {grant.reference} · {new Date(grant.grantedAt).toLocaleString('pt-BR')}
             </p>)}
           </div>
           <div>
             <h3 className="font-semibold">Solicitações de pacotes</h3>
-            {!history?.requests.length && <p className="text-sm text-slate-500">Nenhuma solicitação registrada.</p>}
+            {!history?.requests.length && <p className="text-sm text-muted-foreground">Nenhuma solicitação registrada.</p>}
             {history?.requests.map(request=><p key={request.id} className="text-sm">
               {formatCreditNumber.format(request.credits)} créditos · {formatBRL.format(request.priceCents/100)} ·
               {' '}{request.status==='REQUESTED'?'Aguardando contato':request.status==='ACTIVATED'?'Ativado':'Recusado'}
@@ -240,8 +240,8 @@ export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManag
       {canManageCredits && <AICreditSettings refreshKey={creditRefresh} />}
       {error && <p role="alert" className="vz-feedback">{error}</p>}
       {savedSuccess && (
-          <div role="status" className="px-3 py-2 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-sm font-semibold flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          <div role="status" className="px-3 py-2 bg-emerald-soft text-emerald border border-emerald/25 rounded-lg text-sm font-semibold flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald" />
             Configurações salvas.
           </div>
       )}
@@ -301,41 +301,41 @@ export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManag
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
-                <label className="block text-slate-600 font-medium mb-1" htmlFor="ai-model-mode">Roteamento do modelo</label>
+                <label className="block text-muted-foreground font-medium mb-1" htmlFor="ai-model-mode">Roteamento do modelo</label>
                 <select id="ai-model-mode" value={config.modelMode}
                   onChange={e => setConfig({ ...config, modelMode: e.target.value === 'CUSTOM' ? 'CUSTOM' : 'PLAN' })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2">
+                  className="w-full rounded-lg border border-input px-3 py-2">
                   <option value="PLAN">Automático pelo plano</option>
                   <option value="CUSTOM">Personalizar para esta empresa</option>
                 </select>
                 {config.modelMode === 'PLAN' ?
-                  <p className="mt-1 text-slate-500">Modelo efetivo: {config.model}</p> :
-                  <label className="mt-2 block text-slate-600 font-medium">Modelo personalizado
+                  <p className="mt-1 text-muted-foreground">Modelo efetivo: {config.model}</p> :
+                  <label className="mt-2 block text-muted-foreground font-medium">Modelo personalizado
                     <select value={config.model} onChange={e => setConfig({ ...config, model: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+                      className="mt-1 w-full rounded-lg border border-input px-3 py-2">
                       <option value="gpt-5-nano">gpt-5-nano · US$ 0,05 entrada / US$ 0,40 saída por 1M tokens</option>
                       <option value="gpt-5-mini">gpt-5-mini · US$ 0,25 entrada / US$ 2,00 saída por 1M tokens</option>
                     </select>
                   </label>}
-                <p className="mt-1 text-slate-500">O modo automático usa nano no Essencial e mini no Profissional/Enterprise.</p>
+                <p className="mt-1 text-muted-foreground">O modo automático usa nano no Essencial e mini no Profissional/Enterprise.</p>
               </div>
 
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Tom de Voz</label>
+                <label className="block text-muted-foreground font-medium mb-1">Tom de Voz</label>
                 <input
                   type="text"
                   value={config.toneOfVoice}
                   onChange={(e) => setConfig({ ...config, toneOfVoice: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
+                  className="w-full px-3 py-2 border border-input rounded-lg focus:outline-hidden focus:ring-2 focus:ring-ring"
                 />
               </div>
 
               <div>
                 <div className="flex justify-between mb-1">
-                  <label className="text-slate-600 font-medium">
+                  <label className="text-muted-foreground font-medium">
                     Limiar de Confiança para Handoff: {(config.confidenceThreshold * 100).toFixed(0)}%
                   </label>
-                  <span className="text-slate-400 text-[10px]">Abaixo disso transfere</span>
+                  <span className="text-muted-foreground text-[10px]">Abaixo disso transfere</span>
                 </div>
                 <input
                   type="range"
@@ -357,7 +357,7 @@ export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManag
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-emerald-50/50">
+              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-border bg-muted cursor-pointer hover:bg-emerald-soft/50">
                 <input
                   type="checkbox"
                   checked={config.toolsEnabled.catalogSearch}
@@ -367,15 +367,15 @@ export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManag
                       toolsEnabled: { ...config.toolsEnabled, catalogSearch: e.target.checked },
                     })
                   }
-                  className="w-4 h-4 text-emerald-600 rounded-md focus:ring-emerald-500"
+                  className="w-4 h-4 text-emerald rounded-md focus:ring-ring"
                 />
                 <div>
-                  <span className="font-bold text-slate-800 block">consultarCatalogo</span>
-                  <span className="text-[11px] text-slate-500">Busca produtos, SKUs e dimensões de vidro</span>
+                  <span className="font-bold text-foreground block">consultarCatalogo</span>
+                  <span className="text-[11px] text-muted-foreground">Busca produtos, SKUs e dimensões de vidro</span>
                 </div>
               </label>
 
-              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-emerald-50/50">
+              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-border bg-muted cursor-pointer hover:bg-emerald-soft/50">
                 <input
                   type="checkbox"
                   checked={config.toolsEnabled.knowledgeRAG}
@@ -385,15 +385,15 @@ export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManag
                       toolsEnabled: { ...config.toolsEnabled, knowledgeRAG: e.target.checked },
                     })
                   }
-                  className="w-4 h-4 text-emerald-600 rounded-md focus:ring-emerald-500"
+                  className="w-4 h-4 text-emerald rounded-md focus:ring-ring"
                 />
                 <div>
-                  <span className="font-bold text-slate-800 block">consultarBaseConhecimento</span>
-                  <span className="text-[11px] text-slate-500">Recupera documentos de sustentabilidade e SAC</span>
+                  <span className="font-bold text-foreground block">consultarBaseConhecimento</span>
+                  <span className="text-[11px] text-muted-foreground">Recupera documentos de sustentabilidade e SAC</span>
                 </div>
               </label>
 
-              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-emerald-50/50">
+              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-border bg-muted cursor-pointer hover:bg-emerald-soft/50">
                 <input
                   type="checkbox"
                   checked={config.toolsEnabled.humanHandoff}
@@ -403,15 +403,15 @@ export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManag
                       toolsEnabled: { ...config.toolsEnabled, humanHandoff: e.target.checked },
                     })
                   }
-                  className="w-4 h-4 text-emerald-600 rounded-md focus:ring-emerald-500"
+                  className="w-4 h-4 text-emerald rounded-md focus:ring-ring"
                 />
                 <div>
-                  <span className="font-bold text-slate-800 block">solicitarAtendimentoHumano</span>
-                  <span className="text-[11px] text-slate-500">Transfere para fila humana com motivo e resumo</span>
+                  <span className="font-bold text-foreground block">solicitarAtendimentoHumano</span>
+                  <span className="text-[11px] text-muted-foreground">Transfere para fila humana com motivo e resumo</span>
                 </div>
               </label>
 
-              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-emerald-50/50">
+              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-border bg-muted cursor-pointer hover:bg-emerald-soft/50">
                 <input
                   type="checkbox"
                   checked={config.toolsEnabled.commercialLead}
@@ -421,11 +421,11 @@ export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManag
                       toolsEnabled: { ...config.toolsEnabled, commercialLead: e.target.checked },
                     })
                   }
-                  className="w-4 h-4 text-emerald-600 rounded-md focus:ring-emerald-500"
+                  className="w-4 h-4 text-emerald rounded-md focus:ring-ring"
                 />
                 <div>
-                  <span className="font-bold text-slate-800 block">registrarLeadComercial</span>
-                  <span className="text-[11px] text-slate-500">Captura CNPJ e volume para cotação B2B</span>
+                  <span className="font-bold text-foreground block">registrarLeadComercial</span>
+                  <span className="text-[11px] text-muted-foreground">Captura CNPJ e volume para cotação B2B</span>
                 </div>
               </label>
             </div>
@@ -474,30 +474,30 @@ export const AIConfigView: React.FC<{ canManageCredits: boolean }> = ({ canManag
           </div>
 
           {simResult && (
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2.5 mt-2">
+            <div className="p-3.5 bg-muted rounded-xl border border-border text-xs space-y-2.5 mt-2">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-emerald-800">
+                <span className="font-semibold text-emerald">
                   Intenção: {simResult.detectedIntent}
                 </span>
-                <span className="text-slate-500">
+                <span className="text-muted-foreground">
                   Confiança {Math.round(simResult.confidenceScore * 100)}% · Créditos {simResult.creditsUsed ?? '—'}
                 </span>
               </div>
 
-              <div className="text-slate-800 whitespace-pre-wrap leading-relaxed text-[11px]">
+              <div className="text-foreground whitespace-pre-wrap leading-relaxed text-[11px]">
                 {simResult.replyText}
               </div>
-              <div className="border-t border-slate-200 pt-2">
-                <p className="font-semibold text-slate-700">Fontes usadas</p>
-                {simResult.sourcesCited.length ? <ul className="mt-1 list-inside list-disc text-slate-600">
+              <div className="border-t border-border pt-2">
+                <p className="font-semibold text-foreground">Fontes usadas</p>
+                {simResult.sourcesCited.length ? <ul className="mt-1 list-inside list-disc text-muted-foreground">
                   {simResult.sourcesCited.map(source => <li key={source.documentId}>
                     {source.sourceUrl ? <a href={source.sourceUrl} target="_blank" rel="noreferrer" className="underline">{source.title}</a> : source.title}
                   </li>)}
-                </ul> : <p className="mt-1 text-slate-500">Nenhuma fonte citada nesta resposta.</p>}
+                </ul> : <p className="mt-1 text-muted-foreground">Nenhuma fonte citada nesta resposta.</p>}
               </div>
 
               {simResult.shouldHandoff && (
-                <div className="p-2 bg-amber-100/70 border border-amber-300 rounded-lg text-[10px] text-amber-900 font-semibold">
+                <div className="p-2 bg-status-warning/70 border border-status-warning-foreground/25 rounded-lg text-[10px] text-status-warning-foreground font-semibold">
                   ⚠️ Gatilho de Handoff Ativado: {simResult.handoffReason}
                 </div>
               )}

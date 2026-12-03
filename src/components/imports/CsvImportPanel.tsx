@@ -6,8 +6,8 @@ export type ImportPreviewRow = { status: ImportStatus; message?: string };
 export type ImportResult = { created: number; updated: number; skipped: number };
 export type ImportField = { key: string; label: string; required?: boolean; aliases?: string[] };
 
-const button = 'min-h-10 rounded-[10px] border border-[#dce5dd] px-4 text-sm font-semibold text-[#176548] disabled:opacity-50';
-const primary = 'min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50';
+const button = 'min-h-10 rounded-[10px] border border-border px-4 text-sm font-semibold text-emerald disabled:opacity-50';
+const primary = 'min-h-10 rounded-[10px] bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50';
 const maxFileSize = 2 * 1024 * 1024;
 
 export function CsvImportPanel({ title, fields, onPreview, onImport }: {
@@ -113,21 +113,21 @@ export function CsvImportPanel({ title, fields, onPreview, onImport }: {
     CREATE: 'Novo', UPDATE: 'Atualizar existente', SKIP: 'Duplicado no arquivo', ERROR: 'Inválido',
   };
 
-  return <section className="space-y-3 rounded-2xl border border-[#e0e7e0] bg-white p-5" aria-busy={busy}>
+  return <section className="space-y-3 rounded-2xl border border-border bg-card p-5" aria-busy={busy}>
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="font-bold text-[#152720]">{title}</h2>
-        <p className="mt-1 text-xs text-[#5d7065]">CSV de até 2 MB e 500 linhas. Confira o mapeamento e a prévia antes de confirmar.</p></div>
+      <div><h2 className="font-bold text-foreground">{title}</h2>
+        <p className="mt-1 text-xs text-muted-foreground">CSV de até 2 MB e 500 linhas. Confira o mapeamento e a prévia antes de confirmar.</p></div>
       <button type="button" className={button} onClick={downloadTemplate}>Baixar modelo CSV</button>
     </div>
-    <label className="block text-sm font-medium text-[#152720]">Arquivo CSV
+    <label className="block text-sm font-medium text-foreground">Arquivo CSV
       <input type="file" accept=".csv,text/csv" className="mt-1.5 block w-full text-sm" disabled={busy}
         onChange={event => void loadFile(event.currentTarget.files?.[0])} />
     </label>
     {headers.length > 0 && <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {fields.map(field => <label key={field.key} className="text-xs font-semibold text-[#5d7065]">
+        {fields.map(field => <label key={field.key} className="text-xs font-semibold text-muted-foreground">
           {field.label}{field.required ? ' *' : ''}
-          <select className="mt-1 block min-h-10 w-full rounded-lg border border-[#dce5dd] bg-white px-2 text-sm"
+          <select className="mt-1 block min-h-10 w-full rounded-lg border border-border bg-card px-2 text-sm"
             value={mapping[field.key] ?? ''} disabled={busy} onChange={event => {
               setMapping(current => ({ ...current, [field.key]: event.target.value }));
               setPreviewRows([]);
@@ -137,18 +137,18 @@ export function CsvImportPanel({ title, fields, onPreview, onImport }: {
           </select>
         </label>)}
       </div>
-      <p className="text-xs text-[#5d7065]">{csvRows.length} linhas encontradas.</p>
+      <p className="text-xs text-muted-foreground">{csvRows.length} linhas encontradas.</p>
       <button type="button" className={primary} disabled={!canPreview || busy} onClick={() => void review()}>
         {busy && !previewRows.length ? 'Validando…' : 'Validar e gerar prévia'}
       </button>
     </>}
     {previewRows.length > 0 && <>
-      <p className="text-sm text-[#152720]" role="status">
+      <p className="text-sm text-foreground" role="status">
         {readyCount} registros prontos para importar; {skippedCount} serão ignorados por duplicidade ou erro.
       </p>
-      <div className="max-h-80 overflow-auto rounded-lg border border-[#e0e7e0]">
+      <div className="max-h-80 overflow-auto rounded-lg border border-border">
         <table className="w-full text-left text-xs">
-          <thead className="sticky top-0 bg-[#f8f9f6]"><tr>
+          <thead className="sticky top-0 bg-muted"><tr>
             <th className="px-3 py-2">Linha</th><th className="px-3 py-2">Status</th>
             {fields.map(field => <th key={field.key} className="px-3 py-2">{field.label}</th>)}
             <th className="px-3 py-2">Detalhe</th>
@@ -165,7 +165,7 @@ export function CsvImportPanel({ title, fields, onPreview, onImport }: {
         {busy ? 'Importando…' : `Confirmar importação (${readyCount})`}
       </button>
     </>}
-    {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-    {notice && <p role="status" className="text-sm text-[#176548]">{notice}</p>}
+    {error && <p role="alert" className="text-sm text-status-danger-foreground">{error}</p>}
+    {notice && <p role="status" className="text-sm text-emerald">{notice}</p>}
   </section>;
 }

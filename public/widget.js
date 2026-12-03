@@ -17,7 +17,7 @@
       position: fixed; z-index: 2147483647; right: 20px; bottom: 20px;
       display: inline-flex; align-items: center; gap: 11px; max-width: calc(100vw - 32px);
       min-height: 64px; padding: 8px 13px 8px 8px; border: 1px solid #ffffff50; border-radius: 999px;
-      color: #fff; background: linear-gradient(135deg, var(--chat-primary), var(--chat-secondary));
+      color: #fff; background: linear-gradient(135deg, color-mix(in srgb, var(--chat-primary), black 46%), color-mix(in srgb, var(--chat-secondary), black 46%));
       box-shadow: 0 10px 28px #102e2450, inset 0 1px #ffffff38;
       font: 600 14px/1.2 Inter, system-ui, sans-serif; text-align: left; cursor: pointer;
       -webkit-tap-highlight-color: transparent;
@@ -33,7 +33,7 @@
     .vitazza-chat-launcher__mark {
       display: grid; width: 46px; height: 46px; flex: none; place-items: center;
       overflow: hidden; border: 1px solid #ffffff80; border-radius: 50%;
-      background: #ffffffed; color: var(--chat-primary);
+      background: #ffffffed; color: color-mix(in srgb, var(--chat-primary), black 46%);
     }
     .vitazza-chat-launcher__mark img { display: block; width: 29px; height: 29px; object-fit: contain; }
     .vitazza-chat-launcher__mark svg { width: 23px; height: 23px; }
@@ -60,12 +60,14 @@
       height: min(680px, calc(100dvh - 120px));
       border: 1px solid #dce7de; border-radius: 20px; box-shadow: 0 18px 48px #163f2f38;
     }
+    .vitazza-chat-launcher[data-position="left"], .vitazza-chat-panel[data-position="left"] { right: auto; left: 20px; }
     .vitazza-chat-panel[hidden] { display: none; }
     @keyframes vitazza-chat-appear {
       from { opacity: 0; transform: translateY(10px) scale(.97); }
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
     @media (max-width: 480px) {
+      .vitazza-chat-launcher[data-position="left"], .vitazza-chat-panel[data-position="left"] { right: auto; left: 14px; }
       .vitazza-chat-launcher { right: 14px; bottom: 14px; }
       .vitazza-chat-panel {
         right: 14px; bottom: 88px; width: calc(100vw - 28px);
@@ -82,20 +84,24 @@
 
   const label = 'Atendimento ' + branding.name;
   const panel = document.createElement('iframe');
+  const position = branding.widgetPosition === 'left' ? 'left' : 'right';
+  const launcherLabel = branding.widgetLauncherLabel?.trim() || 'Fale com a equipe';
+  panel.dataset.position = position;
   panel.id = 'vitazza-chat-panel';
   panel.title = label;
   panel.className = 'vitazza-chat-panel';
   const widgetUrl = new URL('/widget', origin);
   widgetUrl.search = params.toString();
-  panel.src = widgetUrl.href;
+  // The panel is only mounted on first open so the host page pays no cost for a closed chat.
   panel.loading = 'lazy';
   panel.hidden = true;
   panel.setAttribute('aria-hidden', 'true');
-  panel.style.backgroundColor = branding.theme === 'dark' ? '#15211c' : '#fff';
+  panel.style.backgroundColor = branding.theme === 'dark' ? '#141414' : '#fff';
 
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'vitazza-chat-launcher';
+  button.dataset.position = position;
   button.dataset.vitazzaChat = '';
   button.setAttribute('aria-expanded', 'false');
   button.setAttribute('aria-controls', panel.id);
@@ -119,7 +125,7 @@
   const copy = document.createElement('span');
   copy.className = 'vitazza-chat-launcher__copy';
   const title = document.createElement('strong');
-  title.textContent = 'Fale com a equipe';
+  title.textContent = launcherLabel;
   const subtitle = document.createElement('small');
   const subtitleText = document.createElement('span');
   subtitleText.textContent = label;
@@ -136,11 +142,15 @@
 
   button.onclick = () => {
     const open = panel.hidden;
+    if (open && !panel.isConnected) {
+      panel.src = widgetUrl.href;
+      button.before(panel);
+    }
     panel.hidden = !open;
     panel.setAttribute('aria-hidden', String(!open));
     button.setAttribute('aria-expanded', String(open));
     button.setAttribute('aria-label', (open ? 'Fechar atendimento ' : 'Abrir atendimento ') + branding.name);
-    title.textContent = open ? 'Fechar conversa' : 'Fale com a equipe';
+    title.textContent = open ? 'Fechar conversa' : launcherLabel;
     action.innerHTML = open ? closeIcon : openIcon;
     if (open && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof panel.animate === 'function') {
       panel.animate([
@@ -149,7 +159,7 @@
       ], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
   };
-  document.body.append(panel, button);
+  document.body.append(button);
 })().catch(error => {
   console.error('[Circle Atendimento] Não foi possível carregar o widget.', error);
 });

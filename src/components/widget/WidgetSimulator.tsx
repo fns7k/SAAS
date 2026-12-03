@@ -22,6 +22,7 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
   const [pendingMessage, setPendingMessage] = useState<{ content: string; createdAt: string }>();
   const [content, setContent] = useState('');
   const [busy, setBusy] = useState(false);
+  const [processingReply, setProcessingReply] = useState(false);
   const [error, setError] = useState('');
   const [rated, setRated] = useState(false);
   const [restoring, setRestoring] = useState(embedded);
@@ -34,6 +35,9 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
   const status = session?.conversation.status;
   const closed = status === 'RESOLVED' || status === 'CLOSED';
   const realtimePollMs = Math.max(1000, Math.min(config?.pollMs ?? 1200, 1200));
+  // A ref keeps the polling timer stable while the transcript grows.
+  const cursor = useRef<string | undefined>(undefined);
+  cursor.current = messages.at(-1)?.id;
 
   useEffect(() => {
     let current = true;
@@ -48,6 +52,10 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
         if (!current || !result) return;
         setSession({ conversation: result.conversation });
         setMessages(result.messages);
+        const latest = result.messages.at(-1);
+        if (result.conversation.status === 'BOT_ACTIVE' && latest?.senderType === 'CUSTOMER') {
+          void processReply(result.conversation.id, undefined, latest.id);
+        }
       } catch { /* The visitor can start a new session. */ }
       finally { if (current) setRestoring(false); }
     })();
@@ -59,21 +67,28 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
     let live = true;
     let inFlight = false;
     const refresh = async () => {
-      if (inFlight) return;
+      if (document.visibilityState !== 'visible' || inFlight) return;
       inFlight = true;
       try {
-        const result = await api.getWidgetCase(id, token);
+        const result = await api.getWidgetCase(id, token, cursor.current);
         if (!live) return;
-        setSession({ conversation: result.conversation, token });
-        setMessages(previous => previous.length === result.messages.length &&
-          previous.at(-1)?.id === result.messages.at(-1)?.id ? previous : result.messages);
+        setSession(previous => previous &&
+          previous.conversation.status === result.conversation.status &&
+          previous.conversation.lastMessageAt === result.conversation.lastMessageAt
+          ? previous : { conversation: result.conversation, token });
+        if (result.messages.length) addMessages(result.messages);
       } catch (err) {
         if (live) setError(err instanceof Error ? err.message : String(err));
       } finally { inFlight = false; }
     };
     void refresh();
     const timer = setInterval(refresh, realtimePollMs);
-    return () => { live = false; clearInterval(timer); };
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [id, token, busy, realtimePollMs]);
 
   useEffect(() => {
@@ -94,9 +109,31 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
     finally { setBusy(false); }
   }
 
+  function addMessages(incoming: Array<Message | null>) {
+    setMessages(previous => {
+      const known = new Set(previous.map(item => item.id));
+      return [...previous, ...incoming.filter((item): item is Message => item !== null && !known.has(item.id))];
+    });
+  }
+
+  async function processReply(conversationId: string, widgetToken: string | undefined, messageId: string) {
+    setProcessingReply(true);
+    try {
+      const response = await api.processWidgetReply(conversationId, widgetToken, messageId);
+      addMessages([response.message, response.aiReply]);
+      if (response.handoffTriggered) setSession(previous =>
+        previous?.conversation.id === conversationId && previous.conversation.status === 'BOT_ACTIVE' ? {
+        ...previous, conversation: { ...previous.conversation, status: 'WAITING_FOR_HUMAN' },
+      } : previous);
+    } catch (err) {
+      setError(err instanceof Error ? `Mensagem enviada, mas a resposta automática falhou: ${err.message}` :
+        'Mensagem enviada, mas não foi possível gerar uma resposta automática.');
+    } finally { setProcessingReply(false); }
+  }
+
   async function send(text: string) {
     const message = text.trim();
-    if (!id || !message || busy || closed) return;
+    if (!id || !message || busy || processingReply || closed) return;
     const previousContent = content;
     setBusy(true);
     setError('');
@@ -104,14 +141,14 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
     setPendingMessage({ content: message, createdAt: new Date().toISOString() });
     try {
       const result = await api.sendWidgetMessage(id, token, message);
-      const incoming = [result.message, result.aiReply].filter((item): item is Message => Boolean(item));
-      setMessages(previous => {
-        const known = new Set(previous.map(item => item.id));
-        return [...previous, ...incoming.filter(item => !known.has(item.id))];
-      });
-      if (result.handoffTriggered) setSession(previous => previous ? {
+      addMessages([result.message, result.aiReply]);
+      if (result.handoffTriggered) setSession(previous =>
+        previous?.conversation.id === id && previous.conversation.status === 'BOT_ACTIVE' ? {
         ...previous, conversation: { ...previous.conversation, status: 'WAITING_FOR_HUMAN' },
       } : previous);
+      setPendingMessage(undefined);
+      setBusy(false);
+      if (result.pendingResponse) await processReply(id, token, result.message.id);
     } catch (err) {
       setContent(value => value || previousContent);
       setError(err instanceof Error ? err.message : String(err));
@@ -147,7 +184,7 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
   }
 
   return (
-    <section ref={widget} className={`vt-widget ${embedded ? 'vt-widget--embedded' : compact ? 'vt-widget--compact' : 'vt-widget--workspace'}`}>
+    <section ref={widget} data-theme={brand.theme} className={`vt-widget ${embedded ? 'vt-widget--embedded' : compact ? 'vt-widget--compact' : 'vt-widget--workspace'}`}>
       {!embedded && !compact && (
         <aside className="vt-widget__guide">
           <span className="vt-widget__eyebrow"><span /> Canal web</span>
@@ -179,7 +216,7 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
             <p aria-live="polite"><span />{statusLabel}</p>
           </div>
           {session && (
-            <button type="button" className="vt-widget__reset" disabled={busy} onClick={newSession} title="Nova sessão" aria-label="Nova sessão">
+            <button type="button" className="vt-widget__reset" disabled={busy || processingReply} onClick={newSession} title="Nova sessão" aria-label="Nova sessão">
               <RotateCcw size={17} aria-hidden="true" />
               <span>Nova sessão</span>
             </button>
@@ -225,7 +262,7 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
           <>
             {!embedded && <div className="vt-widget__protocol"><span>Protocolo</span> <span>{id}</span></div>}
             <div ref={log} role="log" tabIndex={0} aria-label="Histórico" className="vt-widget__log">
-              {messages.length === 0 && <p className="vt-widget__log-empty">Envie uma mensagem para começar.</p>}
+              {messages.length === 0 && !pendingMessage && <p className="vt-widget__log-empty">Envie uma mensagem para começar.</p>}
               {messages.map(message => {
                 const client = message.senderType === 'CUSTOMER';
                 return (
@@ -256,16 +293,21 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
                   <p>{pendingMessage.content}</p>
                 </div>
               </article>}
-              {busy && !closed && <div className="vt-widget__sending" role="status"><LoaderCircle className="vt-widget__spin" size={15} aria-hidden="true" /> Enviando mensagem…</div>}
             </div>
             {!closed && config?.enabled && <div className="vt-widget__composer">
+              <div className="vt-widget__sending" role="status">
+                {(pendingMessage || processingReply) && <>
+                  <LoaderCircle className="vt-widget__spin" size={14} aria-hidden="true" />
+                  {processingReply ? 'Preparando resposta…' : 'Enviando mensagem…'}
+                </>}
+              </div>
               <form onSubmit={event => { event.preventDefault(); void send(content); }}>
                 <input aria-label="Mensagem" placeholder="Digite sua mensagem…" value={content} onChange={event => setContent(event.target.value)} maxLength={8000} required />
-                <button type="submit" className="vt-widget__button vt-widget__send" disabled={busy || !content.trim()} aria-label="Enviar">
+                <button type="submit" className="vt-widget__button vt-widget__send" disabled={busy || processingReply || !content.trim()} aria-label="Enviar">
                   <ArrowUp size={20} aria-hidden="true" />
                 </button>
               </form>
-              {status === 'BOT_ACTIVE' && <button type="button" disabled={busy} className="vt-widget__handoff"
+              {status === 'BOT_ACTIVE' && <button type="button" disabled={busy || processingReply} className="vt-widget__handoff"
                 onClick={() => void send('Quero falar com um atendente humano.')}>
                 <Headphones size={15} aria-hidden="true" /> Falar com a equipe
               </button>}

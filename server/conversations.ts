@@ -172,6 +172,24 @@ export function getMessages(id: string, staff: boolean) {
     AND ($2 OR NOT is_internal) ORDER BY created_at, id`, [conversationId(id), staff]);
 }
 
+export async function getRecentMessages(id: string, staff: boolean, limit: number) {
+  const recent = await rows<Message>(`SELECT ${messageSelectColumns} FROM messages WHERE conversation_id=$1
+    AND ($2 OR NOT is_internal) AND sender_type<>'SYSTEM'
+    ORDER BY created_at DESC, id DESC LIMIT $3`, [conversationId(id), staff, limit]);
+  return recent.reverse();
+}
+
+export function getMessagesAfter(id: string, staff: boolean, afterId?: string) {
+  if (!afterId || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(afterId)) return getMessages(id, staff);
+  const caseId = conversationId(id);
+  return rows<Message>(`SELECT ${messageSelectColumns} FROM messages
+    WHERE conversation_id=$1 AND ($2 OR NOT is_internal)
+      AND (NOT EXISTS (SELECT 1 FROM messages anchor WHERE anchor.id=$3::uuid AND anchor.conversation_id=$1)
+        OR (created_at,id)>(SELECT anchor.created_at,anchor.id FROM messages anchor
+          WHERE anchor.id=$3::uuid AND anchor.conversation_id=$1))
+    ORDER BY created_at,id`, [caseId, staff, afterId]);
+}
+
 const noteColumns = `n.id, 'conv-' || n.conversation_id AS "conversationId", n.author_id AS "authorId",
   u.name AS "authorName", n.content, n.created_at AS "createdAt"`;
 
@@ -232,7 +250,7 @@ async function handoffMessage(conversation: Conversation, handoff: Handoff, avai
   return await insertMessage(conversation.id, 'SYSTEM', 'Atendimento ' + (await getBranding()).name, content) ?? null;
 }
 
-export async function receiveCustomer(id: string, content: string, externalId?: string) {
+export async function receiveCustomer(id: string, content: string, externalId?: string, deferAI = false) {
   const received = await transaction(async () => {
     const conversation = await getConversation(id, true);
     if (['RESOLVED','CLOSED'].includes(conversation.status)) throw new HttpError(409, 'O atendimento foi encerrado.');
@@ -240,19 +258,30 @@ export async function receiveCustomer(id: string, content: string, externalId?: 
     if (message) await audit('CUSTOMER_MESSAGE_RECEIVED','CONVERSATION',undefined,id,{messageId:message.id});
     return { conversation, message };
   });
-  const { conversation, message } = received;
-  const empty = { message, aiReply: null, handoffTriggered: false };
-  if (!message || conversation.status !== 'BOT_ACTIVE') return empty;
+  if (!received.message) return { message: null, aiReply: null, handoffTriggered: false };
+  if (deferAI && received.conversation.status === 'BOT_ACTIVE') {
+    return { message: received.message, aiReply: null, handoffTriggered: false, pendingResponse: true };
+  }
+  return processCustomerReply(id, received.conversation, received.message);
+}
 
-  const config = await getAIConfig();
-  const companyHours = await isCompanyOpen();
+async function processCustomerReply(id: string, conversation: Conversation, message: Message) {
+  const empty = { message, aiReply: null, handoffTriggered: false };
+  if (conversation.status !== 'BOT_ACTIVE') return empty;
+  const [config, companyHours, automation, departments, latest] = await Promise.all([
+    getAIConfig(),
+    isCompanyOpen(),
+    messageAutomation(message.content),
+    rows<{name:string;routing_rules:string[]}>(
+      "SELECT name,routing_rules FROM departments WHERE customer_visible AND coalesce(settings->>'visibleInMenu','true')<>'false' ORDER BY name"),
+    one<{id:string}>(`SELECT id FROM messages WHERE conversation_id=$1 AND sender_type='CUSTOMER'
+      ORDER BY created_at DESC, id DESC LIMIT 1`, [conversationId(id)]),
+  ]);
+  if (latest?.id !== message.id) return empty;
   const normalized = (value:string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-  const queryText = normalized(content);
-  const automation = await messageAutomation(content);
-  const configured = (await rows<{name:string;routing_rules:string[]}>(
-    "SELECT name,routing_rules FROM departments WHERE customer_visible AND coalesce(settings->>'visibleInMenu','true')<>'false' ORDER BY name"))
-    .find(department => department.routing_rules.some(term => queryText.includes(normalized(term))));
-  const standardHandoff = handoffEngine.evaluate(content, config);
+  const queryText = normalized(message.content);
+  const configured = departments.find(department => department.routing_rules.some(term => queryText.includes(normalized(term))));
+  const standardHandoff = handoffEngine.evaluate(message.content, config);
   const deterministic = standardHandoff?.reason === 'EXPLICIT_REQUEST' ? standardHandoff
     : automation ? { reason:'AUTOMATION_RULE' as const, department:automation.department, priority:'NORMAL' as const, automationName:automation.name }
       : !configured ? standardHandoff : { reason:'OUT_OF_SCOPE' as const, department:configured.name, priority:'NORMAL' as const };
@@ -262,11 +291,15 @@ export async function receiveCustomer(id: string, content: string, externalId?: 
   if (!deterministic && config.enabled && (await getPlan())?.openaiAI) {
     try {
       const caseId = conversationId(id);
-      const caseTenant = await one<{ tenant_id: string }>('SELECT tenant_id FROM conversations WHERE id=$1', [caseId]);
+      const [caseTenant, history] = await Promise.all([
+        one<{ tenant_id: string }>('SELECT tenant_id FROM conversations WHERE id=$1', [caseId]),
+        getRecentMessages(id, false, 10),
+      ]);
       if (!caseTenant) throw new HttpError(404, 'Conversa não encontrada.');
-      reply = await openaiService.generateReply(content, await getMessages(id, false),
+      reply = await openaiService.generateReply(message.content, history,
         { tenantId: caseTenant.tenant_id, requestId: message.id, conversationId: caseId }, config);
     } catch (error) {
+      if (error instanceof HttpError && error.status === 409) return empty;
       if (!(error instanceof HttpError)) throw error;
       if (error instanceof AICreditsExhausted) exhausted = error;
       else await audit('AI_PROVIDER_UNAVAILABLE', 'CONVERSATION', undefined, id, { status: error.status });
@@ -309,12 +342,24 @@ export async function receiveCustomer(id: string, content: string, externalId?: 
     }
     const aiReply = await insertMessage(id, 'BOT', 'Assistente Virtual ' + (await getBranding()).name, reply.replyText,
       { sources: reply.sourcesCited, tokens: reply.tokensUsed });
-    if (reply.resolved && /\b(resolvid[oa]|resolveu|solucionad[oa])\b/i.test(content)) {
+    if (reply.resolved && /\b(resolvid[oa]|resolveu|solucionad[oa])\b/i.test(message.content)) {
       await query("UPDATE conversations SET status='RESOLVED', resolved_at=now(), resolved_by='AI' WHERE id=$1", [conversationId(id)]);
       await audit('CONVERSATION_RESOLVED_BY_AI', 'CONVERSATION', undefined, id);
     }
     return { message, aiReply, handoffTriggered: false };
   });
+}
+
+export async function processWidgetReply(id: string, messageId: string) {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(messageId)) {
+    throw new HttpError(404, 'Mensagem não encontrada.');
+  }
+  const conversation = await getConversation(id);
+  if (conversation.channel !== 'WIDGET') throw new HttpError(404, 'Conversa não encontrada.');
+  const message = await one<Message>(`SELECT ${messageColumns} FROM messages
+    WHERE id=$1 AND conversation_id=$2 AND sender_type='CUSTOMER'`, [messageId, conversationId(id)]);
+  if (!message) throw new HttpError(404, 'Mensagem não encontrada.');
+  return processCustomerReply(id, conversation, message);
 }
 
 export async function sendAgent(id: string, actor: User, content: string) {

@@ -57,8 +57,8 @@ type Lookups = {
 };
 
 const emptyLookups: Lookups = { conversations: [], contacts: [], departments: [], templates: [], wallets: [], tags: [] };
-const input = 'mt-1.5 min-h-11 w-full rounded-[10px] border border-[#dce5dd] px-3 text-sm text-[#152720]';
-const button = 'min-h-9 rounded-[10px] border border-[#dce5dd] bg-white px-3 py-1.5 text-xs font-semibold text-[#176548] disabled:opacity-50';
+const input = 'mt-1.5 min-h-11 w-full rounded-[10px] border border-border px-3 text-sm text-foreground';
+const button = 'min-h-9 rounded-[10px] border border-border bg-card px-3 py-1.5 text-xs font-semibold text-emerald disabled:opacity-50';
 const fieldLabels: Record<string, string> = { name:'Nome', email:'E-mail', phone:'Telefone', color:'Cor', content:'Conteúdo', body:'Mensagem' };
 
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -96,19 +96,19 @@ function ContactGroupPanel({ group, items, busy, onCreate, onDelete }: {
   onCreate: (event: FormEvent<HTMLFormElement>, group: ContactGroupKind) => Promise<void>;
   onDelete: (group: ContactGroupKind, item: ContactGroup) => Promise<void>;
 }) {
-  return <details className="rounded-2xl border border-[#e0e7e0] bg-white">
-    <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[#152720]">{group.title} ({items.length})</summary>
-    <div className="space-y-4 border-t border-[#edf1eb] p-4">
+  return <details className="rounded-2xl border border-border bg-card">
+    <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-foreground">{group.title} ({items.length})</summary>
+    <div className="space-y-4 border-t border-border p-4">
       <form className="flex flex-wrap items-end gap-2" onSubmit={event => void onCreate(event,group)}>
-        <label className="min-w-40 flex-1 text-xs font-semibold text-[#5d7065]">Nome da {group.singular.toLowerCase()}
+        <label className="min-w-40 flex-1 text-xs font-semibold text-muted-foreground">Nome da {group.singular.toLowerCase()}
           <input className={input} name="name" maxLength={120} required disabled={busy} />
         </label>
-        {group.id === 'tags' && <label className="text-xs font-semibold text-[#5d7065]">Cor
+        {group.id === 'tags' && <label className="text-xs font-semibold text-muted-foreground">Cor
           <input className={input + ' block w-12 p-1'} type="color" name="color" defaultValue="#176548" disabled={busy} />
         </label>}
         <button className={button + ' min-h-11'} disabled={busy}>Criar {group.singular.toLowerCase()}</button>
       </form>
-      {items.length === 0 ? <p className="text-sm text-[#5d7065]">Nenhum registro cadastrado.</p> :
+      {items.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum registro cadastrado.</p> :
         <ul className="divide-y divide-[#edf1eb]">{items.map(item => <li key={item.id} className="flex items-center justify-between gap-2 py-2 text-sm">
           <span className="flex min-w-0 items-center gap-2 break-all">
             {item.color && <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{backgroundColor:item.color}} />}
@@ -359,15 +359,15 @@ export function WorkspaceView({
     finally { setBusy(false); }
   }
 
-  const classes = 'grid gap-3 rounded-2xl border border-[#e0e7e0] bg-white p-5 sm:grid-cols-2';
+  const classes = 'grid gap-3 rounded-2xl border border-border bg-card p-5 sm:grid-cols-2';
   return <section className="space-y-4">
-    {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    {notice && <p role="status" className="rounded-xl bg-[#e7f3eb] p-3 text-sm text-[#176548]">{notice}</p>}
-    {createdToken && <div className="rounded-xl border border-[#d5e9dc] bg-[#e7f3eb] p-4">
-      <label className="block text-sm font-semibold text-[#152720]">Token exibido uma única vez
-        <input readOnly value={createdToken} className="mt-2 min-h-11 w-full rounded-[10px] border border-[#dce5dd] bg-white px-3 font-mono text-xs" onFocus={event => event.currentTarget.select()} />
+    {error && <p role="alert" className="rounded-xl border border-status-danger-foreground/25 bg-status-danger p-3 text-sm text-status-danger-foreground">{error}</p>}
+    {notice && <p role="status" className="rounded-xl bg-emerald-soft p-3 text-sm text-emerald">{notice}</p>}
+    {createdToken && <div className="rounded-xl border border-emerald/25 bg-emerald-soft p-4">
+      <label className="block text-sm font-semibold text-foreground">Token exibido uma única vez
+        <input readOnly value={createdToken} className="mt-2 min-h-11 w-full rounded-[10px] border border-border bg-card px-3 font-mono text-xs" onFocus={event => event.currentTarget.select()} />
       </label>
-      <button type="button" className="mt-2 text-sm font-semibold text-[#176548] underline" onClick={() => void navigator.clipboard.writeText(createdToken).then(() => setNotice('Token copiado.')).catch(() => setError('Não foi possível copiar o token.'))}>Copiar token</button>
+      <button type="button" className="mt-2 text-sm font-semibold text-emerald underline" onClick={() => void navigator.clipboard.writeText(createdToken).then(() => setNotice('Token copiado.')).catch(() => setError('Não foi possível copiar o token.'))}>Copiar token</button>
     </div>}
     {module.id === 'contacts' && canManage && <>
       <div className="grid items-start gap-3 lg:grid-cols-2">
@@ -387,45 +387,45 @@ export function WorkspaceView({
     </>}
 
     {canManage && module.id === 'calls' && <form onSubmit={create} className={classes}>
-      <label className="text-xs font-semibold text-[#5d7065]">Telefone<input name="phone" type="tel" inputMode="tel" pattern={phoneNumberPattern} placeholder="+5511999999999" className={input} required /></label>
-      <label className="text-xs font-semibold text-[#5d7065]">Direção<select name="direction" className={input}><option value="OUTBOUND">Saída</option><option value="INBOUND">Entrada</option></select></label>
-      {inboxAccess && <label className="text-xs font-semibold text-[#5d7065]">Conversa (opcional)<select name="conversationId" className={input}><option value="">Sem conversa vinculada</option>{lookups.conversations.map(item => <option key={item.id} value={uuid(item.id)}>{item.contactName} · {item.id}</option>)}</select></label>}
-      {contactsAccess && <label className="text-xs font-semibold text-[#5d7065]">Contato (opcional)<select name="contactId" className={input}><option value="">Sem contato vinculado</option>{lookups.contacts.map(item => <option key={String(item.id)} value={String(item.id)}>{format(item.name)}</option>)}</select></label>}
-      <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Solicitar chamada</button>
-      <p className="text-xs text-[#5d7065] sm:col-span-2">A chamada requer um provedor HTTPS configurado no servidor.</p>
+      <label className="text-xs font-semibold text-muted-foreground">Telefone<input name="phone" type="tel" inputMode="tel" pattern={phoneNumberPattern} placeholder="+5511999999999" className={input} required /></label>
+      <label className="text-xs font-semibold text-muted-foreground">Direção<select name="direction" className={input}><option value="OUTBOUND">Saída</option><option value="INBOUND">Entrada</option></select></label>
+      {inboxAccess && <label className="text-xs font-semibold text-muted-foreground">Conversa (opcional)<select name="conversationId" className={input}><option value="">Sem conversa vinculada</option>{lookups.conversations.map(item => <option key={item.id} value={uuid(item.id)}>{item.contactName} · {item.id}</option>)}</select></label>}
+      {contactsAccess && <label className="text-xs font-semibold text-muted-foreground">Contato (opcional)<select name="contactId" className={input}><option value="">Sem contato vinculado</option>{lookups.contacts.map(item => <option key={String(item.id)} value={String(item.id)}>{format(item.name)}</option>)}</select></label>}
+      <button className="min-h-10 rounded-[10px] bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Solicitar chamada</button>
+      <p className="text-xs text-muted-foreground sm:col-span-2">A chamada requer um provedor HTTPS configurado no servidor.</p>
     </form>}
 
     {canManage && inboxAccess && departmentsAccess && module.id === 'tickets' && <form onSubmit={create} className={classes}>
-      <label className="text-xs font-semibold text-[#5d7065]">Conversa<select name="conversationId" className={input} required><option value="">Selecione</option>{lookups.conversations.map(item => <option key={item.id} value={uuid(item.id)}>{item.contactName} · {item.id}</option>)}</select></label>
-      <label className="text-xs font-semibold text-[#5d7065]">Setor<select name="department" className={input} required><option value="">Selecione</option>{lookups.departments.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}</select></label>
-      <label className="text-xs font-semibold text-[#5d7065]">Título<input name="title" className={input} maxLength={255} required /></label>
-      <label className="text-xs font-semibold text-[#5d7065]">Prioridade<select name="priority" className={input}><option value="NORMAL">Normal</option><option value="LOW">Baixa</option><option value="HIGH">Alta</option><option value="URGENT">Urgente</option></select></label>
-      <label className="text-xs font-semibold text-[#5d7065] sm:col-span-2">Descrição<textarea name="description" rows={3} className={input} maxLength={8000} /></label>
-      <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Criar ticket</button>
+      <label className="text-xs font-semibold text-muted-foreground">Conversa<select name="conversationId" className={input} required><option value="">Selecione</option>{lookups.conversations.map(item => <option key={item.id} value={uuid(item.id)}>{item.contactName} · {item.id}</option>)}</select></label>
+      <label className="text-xs font-semibold text-muted-foreground">Setor<select name="department" className={input} required><option value="">Selecione</option>{lookups.departments.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}</select></label>
+      <label className="text-xs font-semibold text-muted-foreground">Título<input name="title" className={input} maxLength={255} required /></label>
+      <label className="text-xs font-semibold text-muted-foreground">Prioridade<select name="priority" className={input}><option value="NORMAL">Normal</option><option value="LOW">Baixa</option><option value="HIGH">Alta</option><option value="URGENT">Urgente</option></select></label>
+      <label className="text-xs font-semibold text-muted-foreground sm:col-span-2">Descrição<textarea name="description" rows={3} className={input} maxLength={8000} /></label>
+      <button className="min-h-10 rounded-[10px] bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Criar ticket</button>
     </form>}
 
     {canManage && module.id === 'campaigns' && <div className={classes}>
       <form className="grid gap-3 sm:col-span-2 sm:grid-cols-2" onSubmit={submitCampaign}>
-        <label className="text-xs font-semibold text-[#5d7065]">Nome<input name="name" className={input} maxLength={120} required /></label>
-        <label className="text-xs font-semibold text-[#5d7065]">Template aprovado<select name="templateId" className={input} required><option value="">Selecione</option>{lookups.templates.map(item => <option key={String(item.id)} value={String(item.id)}>{format(item.name)} · {format(item.language)}</option>)}</select></label>
-        {contactsAccess && <label className="text-xs font-semibold text-[#5d7065]">Carteira (opcional)<select name="walletId" className={input}><option value="">Todos os contatos com consentimento</option>{lookups.wallets.map(item => <option key={String(item.id)} value={String(item.id)}>{format(item.name)}</option>)}</select></label>}
-        {contactsAccess && <label className="text-xs font-semibold text-[#5d7065]">Etiqueta (opcional)<select name="tagId" className={input}><option value="">Todas</option>{lookups.tags.map(item => <option key={String(item.id)} value={String(item.id)}>{format(item.name)}</option>)}</select></label>}
-        <label className="text-xs font-semibold text-[#5d7065] sm:col-span-2">Agendar (opcional)<input name="scheduledAt" type="datetime-local" className={input} /></label>
-        <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy || lookups.templates.length === 0}>Criar ou agendar campanha</button>
-        {!lookups.templates.length && <p className="text-xs text-[#5d7065] sm:col-span-2">Sincronize primeiro um template aprovado pela Meta.</p>}
+        <label className="text-xs font-semibold text-muted-foreground">Nome<input name="name" className={input} maxLength={120} required /></label>
+        <label className="text-xs font-semibold text-muted-foreground">Template aprovado<select name="templateId" className={input} required><option value="">Selecione</option>{lookups.templates.map(item => <option key={String(item.id)} value={String(item.id)}>{format(item.name)} · {format(item.language)}</option>)}</select></label>
+        {contactsAccess && <label className="text-xs font-semibold text-muted-foreground">Carteira (opcional)<select name="walletId" className={input}><option value="">Todos os contatos com consentimento</option>{lookups.wallets.map(item => <option key={String(item.id)} value={String(item.id)}>{format(item.name)}</option>)}</select></label>}
+        {contactsAccess && <label className="text-xs font-semibold text-muted-foreground">Etiqueta (opcional)<select name="tagId" className={input}><option value="">Todas</option>{lookups.tags.map(item => <option key={String(item.id)} value={String(item.id)}>{format(item.name)}</option>)}</select></label>}
+        <label className="text-xs font-semibold text-muted-foreground sm:col-span-2">Agendar (opcional)<input name="scheduledAt" type="datetime-local" className={input} /></label>
+        <button className="min-h-10 rounded-[10px] bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy || lookups.templates.length === 0}>Criar ou agendar campanha</button>
+        {!lookups.templates.length && <p className="text-xs text-muted-foreground sm:col-span-2">Sincronize primeiro um template aprovado pela Meta.</p>}
       </form>
       <button type="button" disabled={busy} onClick={() => void action('templates/sync')} className={button + ' sm:col-span-2'}>Sincronizar templates aprovados da Meta</button>
     </div>}
 
     {canManage && departmentsAccess && module.id === 'automations' && <form key={editing?.id ?? 'new-automation'} onSubmit={submitAutomation} className={classes}>
-      <h3 className="font-semibold text-[#152720] sm:col-span-2">{editing ? 'Editar automação' : 'Criar automação'}</h3>
-      <label className="text-xs font-semibold text-[#5d7065]">Nome da regra<input name="name" className={input} maxLength={120} defaultValue={editedAutomation?.name ?? ''} required /></label>
-      <label className="text-xs font-semibold text-[#5d7065]">Palavra ou frase no atendimento<input name="keyword" className={input} maxLength={120} defaultValue={editedAutomation?.keyword ?? ''} required /></label>
-      <label className="text-xs font-semibold text-[#5d7065]">Encaminhar para<select name="departmentId" className={input} defaultValue={editedAutomation?.departmentId ?? ''} required><option value="">Selecione</option>{lookups.departments.filter(item => item.customerVisible !== false || item.id === editedAutomation?.departmentId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      <label className="flex items-center gap-2 text-sm text-[#152720]"><input name="enabled" type="checkbox" defaultChecked={editedAutomation?.enabled ?? false} /> Ativar regra</label>
-      <p className="text-xs text-[#5d7065] sm:col-span-2">Quando uma mensagem recebida contiver o termo, o atendimento será encaminhado ao setor escolhido.</p>
+      <h3 className="font-semibold text-foreground sm:col-span-2">{editing ? 'Editar automação' : 'Criar automação'}</h3>
+      <label className="text-xs font-semibold text-muted-foreground">Nome da regra<input name="name" className={input} maxLength={120} defaultValue={editedAutomation?.name ?? ''} required /></label>
+      <label className="text-xs font-semibold text-muted-foreground">Palavra ou frase no atendimento<input name="keyword" className={input} maxLength={120} defaultValue={editedAutomation?.keyword ?? ''} required /></label>
+      <label className="text-xs font-semibold text-muted-foreground">Encaminhar para<select name="departmentId" className={input} defaultValue={editedAutomation?.departmentId ?? ''} required><option value="">Selecione</option>{lookups.departments.filter(item => item.customerVisible !== false || item.id === editedAutomation?.departmentId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label className="flex items-center gap-2 text-sm text-foreground"><input name="enabled" type="checkbox" defaultChecked={editedAutomation?.enabled ?? false} /> Ativar regra</label>
+      <p className="text-xs text-muted-foreground sm:col-span-2">Quando uma mensagem recebida contiver o termo, o atendimento será encaminhado ao setor escolhido.</p>
       <div className="flex gap-2 sm:col-span-2">
-        <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy}>
+        <button className="min-h-10 rounded-[10px] bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy}>
           {editing ? 'Salvar alterações' : 'Criar regra'}
         </button>
         {editing && <button type="button" className={button} disabled={busy} onClick={() => setEditing(undefined)}>Cancelar edição</button>}
@@ -433,72 +433,72 @@ export function WorkspaceView({
     </form>}
 
     {canManage && module.id === 'webhooks' && <form onSubmit={create} className={classes}>
-      <label className="text-xs font-semibold text-[#5d7065]">Nome<input name="name" className={input} maxLength={120} required /></label>
-      <label className="text-xs font-semibold text-[#5d7065]">URL HTTPS pública<input name="url" type="url" className={input} placeholder="https://api.suaempresa.com/eventos" required /></label>
-      <label className="text-xs font-semibold text-[#5d7065] sm:col-span-2">Segredo de assinatura<input name="secret" type="password" autoComplete="new-password" className={input} maxLength={200} required /></label>
+      <label className="text-xs font-semibold text-muted-foreground">Nome<input name="name" className={input} maxLength={120} required /></label>
+      <label className="text-xs font-semibold text-muted-foreground">URL HTTPS pública<input name="url" type="url" className={input} placeholder="https://api.suaempresa.com/eventos" required /></label>
+      <label className="text-xs font-semibold text-muted-foreground sm:col-span-2">Segredo de assinatura<input name="secret" type="password" autoComplete="new-password" className={input} maxLength={200} required /></label>
       <fieldset className="grid gap-2 sm:col-span-2 sm:grid-cols-2">
-        <legend className="mb-2 text-xs font-semibold text-[#5d7065]">Eventos enviados</legend>
+        <legend className="mb-2 text-xs font-semibold text-muted-foreground">Eventos enviados</legend>
         {webhookEvents.map(event => <label key={event} className="flex items-center gap-2 text-xs"><input type="checkbox" name="events" value={event} />{event}</label>)}
       </fieldset>
-      <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Cadastrar webhook</button>
+      <button className="min-h-10 rounded-[10px] bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Cadastrar webhook</button>
     </form>}
 
     {canManage && module.id === 'api-keys' && <form onSubmit={create} className={classes}>
-      <label className="text-xs font-semibold text-[#5d7065]">Rótulo<input name="label" className={input} maxLength={100} required /></label>
-      <label className="text-xs font-semibold text-[#5d7065]">Expiração (opcional)<input name="expiresAt" type="datetime-local" className={input} /></label>
+      <label className="text-xs font-semibold text-muted-foreground">Rótulo<input name="label" className={input} maxLength={100} required /></label>
+      <label className="text-xs font-semibold text-muted-foreground">Expiração (opcional)<input name="expiresAt" type="datetime-local" className={input} /></label>
       <fieldset className="grid gap-2 sm:col-span-2 sm:grid-cols-2">
-        <legend className="mb-2 text-xs font-semibold text-[#5d7065]">Escopos</legend>
+        <legend className="mb-2 text-xs font-semibold text-muted-foreground">Escopos</legend>
         {integrationApiScopes.map(scope => <label key={scope} className="flex items-center gap-2 text-xs"><input type="checkbox" name="scopes" value={scope} />{scope}</label>)}
-        <p className="text-xs text-[#5d7065] sm:col-span-2">Bearer disponível para <code>GET /api/v1{integrationProductsPath}</code>.</p>
+        <p className="text-xs text-muted-foreground sm:col-span-2">Bearer disponível para <code>GET /api/v1{integrationProductsPath}</code>.</p>
       </fieldset>
-      <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Criar chave</button>
+      <button className="min-h-10 rounded-[10px] bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" disabled={busy}>Criar chave</button>
     </form>}
 
     {module.fields.length > 0 && canManage && <form onSubmit={create}
       className={classes + (module.id === 'contacts' ? ' !p-4 lg:grid-cols-3' : '')}>
-      {module.id === 'contacts' && <h3 className="col-span-full text-sm font-semibold text-[#152720]">Novo contato</h3>}
-      {module.fields.map(field => <label className="min-w-0 text-xs font-semibold text-[#5d7065]" key={field}>{fieldLabels[field] ?? field}
+      {module.id === 'contacts' && <h3 className="col-span-full text-sm font-semibold text-foreground">Novo contato</h3>}
+      {module.fields.map(field => <label className="min-w-0 text-xs font-semibold text-muted-foreground" key={field}>{fieldLabels[field] ?? field}
         <input name={field} type={field === 'email' ? 'email' : field === 'phone' ? 'tel' : field === 'color' ? 'color' : 'text'}
           defaultValue={field === 'color' ? '#176548' : undefined}
           required={!['email','phone'].includes(field)} className={input} />
       </label>)}
       <div className={module.id === 'contacts' ? 'col-span-full sm:justify-self-end' : 'sm:col-span-2'}>
-        <button className="min-h-10 w-full rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50"
+        <button className="min-h-10 w-full rounded-[10px] bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50"
           disabled={busy}>{module.id === 'contacts' ? 'Criar contato' : 'Salvar'}</button>
       </div>
     </form>}
 
     {editing && module.id === 'contacts' && canManage && <form key={editing.id} onSubmit={saveContact} className={classes}>
-      <h3 className="font-semibold text-[#152720] sm:col-span-2">Editar contato</h3>
-      <label className="text-xs font-semibold text-[#5d7065]">Nome<input name="name" defaultValue={String(editing.name ?? '')} className={input} required /></label>
-      <label className="text-xs font-semibold text-[#5d7065]">E-mail<input name="email" type="email" defaultValue={String(editing.email ?? '')} className={input} disabled={editing.email === '••••••'} /></label>
-      <label className="text-xs font-semibold text-[#5d7065]">Telefone<input name="phone" type="tel" defaultValue={String(editing.phone ?? '')} className={input} disabled={editing.phone === '••••••'} /></label>
+      <h3 className="font-semibold text-foreground sm:col-span-2">Editar contato</h3>
+      <label className="text-xs font-semibold text-muted-foreground">Nome<input name="name" defaultValue={String(editing.name ?? '')} className={input} required /></label>
+      <label className="text-xs font-semibold text-muted-foreground">E-mail<input name="email" type="email" defaultValue={String(editing.email ?? '')} className={input} disabled={editing.email === '••••••'} /></label>
+      <label className="text-xs font-semibold text-muted-foreground">Telefone<input name="phone" type="tel" defaultValue={String(editing.phone ?? '')} className={input} disabled={editing.phone === '••••••'} /></label>
       <label className="flex items-center gap-2 text-sm"><input name="blocked" type="checkbox" defaultChecked={Boolean(editing.blockedAt)} /> Bloqueado</label>
-      <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy}>Salvar contato</button>
+      <button className="min-h-10 rounded-[10px] bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy}>Salvar contato</button>
       <button type="button" className={button} onClick={() => setEditing(undefined)}>Cancelar</button>
     </form>}
 
     {linking && module.id === 'contacts' && <form key={linking.id} onSubmit={saveContactLinks} className={classes}>
-      <h3 className="font-semibold text-[#152720] sm:col-span-2">Vínculos de {format(linking.name)}</h3>
-      <p className="text-sm text-[#5d7065] sm:col-span-2">Marque para vincular ou desmarque para remover. Salve para aplicar.</p>
+      <h3 className="font-semibold text-foreground sm:col-span-2">Vínculos de {format(linking.name)}</h3>
+      <p className="text-sm text-muted-foreground sm:col-span-2">Marque para vincular ou desmarque para remover. Salve para aplicar.</p>
       {contactGroups.map(group => {
         const selected = new Set(linkedGroups(linking[group.id]).map(item => item.id));
-        return <fieldset key={group.id} disabled={busy} className="rounded-xl border border-[#e0e7e0] p-3">
-          <legend className="px-1 text-sm font-semibold text-[#152720]">{group.title}</legend>
-          {lookups[group.id].length === 0 ? <p className="text-sm text-[#5d7065]">Nenhum registro cadastrado.</p> :
+        return <fieldset key={group.id} disabled={busy} className="rounded-xl border border-border p-3">
+          <legend className="px-1 text-sm font-semibold text-foreground">{group.title}</legend>
+          {lookups[group.id].length === 0 ? <p className="text-sm text-muted-foreground">Nenhum registro cadastrado.</p> :
             <div className="max-h-52 overflow-y-auto">{lookups[group.id].map(item => <label key={item.id} className="flex min-h-10 items-center gap-2 text-sm">
               <input type="checkbox" name={group.id === 'wallets' ? 'walletIds' : 'tagIds'} value={item.id} defaultChecked={selected.has(item.id)} />
               {item.name}
             </label>)}</div>}
         </fieldset>;
       })}
-      <button className="min-h-10 rounded-[10px] bg-[#176548] px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy}>Salvar vínculos</button>
+      <button className="min-h-10 rounded-[10px] bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy}>Salvar vínculos</button>
       <button type="button" className={button} disabled={busy} onClick={() => setLinkingId(undefined)}>Cancelar</button>
     </form>}
 
-    <div className="overflow-x-auto rounded-2xl border border-[#e0e7e0] bg-white">
+    <div className="overflow-x-auto rounded-2xl border border-border bg-card">
       <table className="w-full text-left text-sm">
-        <thead className="bg-[#f8f9f6] text-xs uppercase text-[#5d7065]"><tr>
+        <thead className="bg-muted text-xs uppercase text-muted-foreground"><tr>
           {module.id === 'automations'
             ? ['Regra', 'Gatilho', 'Setor de destino', 'Status'].map(label => <th key={label} className="px-4 py-3">{label}</th>)
             : (module.id === 'contacts' ? ['Nome','E-mail','Telefone','Bloqueado','Cadastro','Carteiras','Etiquetas']
@@ -561,7 +561,7 @@ export function WorkspaceView({
           {canManage && ['wallets','tags','replies','templates'].includes(module.id) && <td className="px-4 py-3"><button type="button" disabled={busy} className={button}
             onClick={() => { if (window.confirm('Excluir este registro?')) void action(`${module.id}/${row.id}`,'DELETE'); }}>Excluir</button></td>}
         </tr>)}
-        {rows.length === 0 && <tr><td colSpan={module.id === 'automations' ? 5 : 8} className="px-4 py-8 text-center text-[#5d7065]">Nenhum registro cadastrado.</td></tr>}
+        {rows.length === 0 && <tr><td colSpan={module.id === 'automations' ? 5 : 8} className="px-4 py-8 text-center text-muted-foreground">Nenhum registro cadastrado.</td></tr>}
         </tbody>
       </table>
     </div>

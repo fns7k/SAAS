@@ -8,13 +8,18 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-async function request<T>(endpoint: string, options?: { method?: string; body?: unknown; token?: string }): Promise<T> {
+async function request<T>(endpoint: string, options?: {
+  method?: string; body?: unknown; token?: string; asyncWidgetReply?: boolean;
+}): Promise<T> {
   const widgetTenant = location.pathname === '/widget' && endpoint.startsWith('/widget/')
     ? new URLSearchParams(location.search).get('tenant') : null;
-  const response = await fetch('/api/v1' + endpoint + (widgetTenant ? '?tenant=' + encodeURIComponent(widgetTenant) : ''), {
+  const url = '/api/v1' + endpoint;
+  const tenantQuery = widgetTenant ? (url.includes('?') ? '&' : '?') + 'tenant=' + encodeURIComponent(widgetTenant) : '';
+  const response = await fetch(url + tenantQuery, {
     method: options?.method,
     headers: { ...(options?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(options?.token ? { 'X-Widget-Token': options.token } : {}) },
+      ...(options?.token ? { 'X-Widget-Token': options.token } : {}),
+      ...(options?.asyncWidgetReply ? { 'X-Widget-Async-Reply': 'true' } : {}) },
     body: options?.body === undefined ? undefined : JSON.stringify(options.body),
   });
   if (!response.ok) {
@@ -27,7 +32,8 @@ async function request<T>(endpoint: string, options?: { method?: string; body?: 
 const pathWithQuery = (path: string, params: Record<string, string | number | undefined>) => {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) if (value !== undefined) query.set(key, String(value));
-  return path + '?' + query.toString();
+  const search = query.toString();
+  return search ? path + '?' + search : path;
 };
 
 const conversation = (id: string) => '/conversations/' + encodeURIComponent(id);
@@ -52,6 +58,7 @@ export type AICreditHistory = {
 export type Branding = {
   id: string; slug: string; name: string; logoUrl: string | null; faviconUrl: string | null;
   primaryColor: string; secondaryColor: string; privacyUrl: string | null; theme: 'light'|'dark';
+  widgetPosition: 'left'|'right'; widgetLauncherLabel: string | null;
 };
 export type PlanFeatures = {
   siteChat: boolean; openaiAI: boolean; whatsappMeta: boolean; orderManagement: boolean;
@@ -90,8 +97,9 @@ export const api = {
     request<{role:string;permissions:Record<string,boolean>}>('/company/permissions/'+role,write(permissions,'PUT')),
   getConversations: (params: { status?: string; channel?: string; search?: string; department?:string } = {}) =>
     request<Conversation[]>(pathWithQuery('/conversations', params)),
-  getConversation: (id: string) =>
-    request<{ conversation: Conversation; messages: Message[]; internalNotes: InternalNote[] }>(conversation(id)),
+  getConversation: (id: string, afterId?: string) =>
+    request<{ conversation: Conversation; messages: Message[]; internalNotes: InternalNote[] }>(
+      pathWithQuery(conversation(id), { after: afterId })),
   openInternalCase: (body:{departmentId:string;subject:string;content:string}) =>
     request<Conversation>('/conversations/internal',write(body)),
   sendMessage: (id: string, content: string) => request<{ message: Message }>(conversation(id) + '/messages', write({ content })),
@@ -126,9 +134,14 @@ export const api = {
     request<Integration[]>('/integrations/whatsapp/credentials',write(body,'PUT')),
   createWidget: (body: { contactName: string; contactEmail?: string; departmentId?:string; consent: boolean; remember?:boolean }) =>
     request<{ conversation: WidgetCase; token: string }>('/widget/conversations', write(body)),
-  getWidgetCase: (id: string, token?: string) => request<{ conversation: WidgetCase; messages: Message[] }>(widget(id), { token }),
+  getWidgetCase: (id: string, token?: string, afterId?: string) =>
+    request<{ conversation: WidgetCase; messages: Message[] }>(pathWithQuery(widget(id), { after: afterId }), { token }),
   sendWidgetMessage: (id: string, token: string|undefined, content: string) =>
-    request<{ message: Message; aiReply: Message | null; handoffTriggered: boolean }>(widget(id) + '/messages', { ...write({ content }), token }),
+    request<{ message: Message; aiReply: Message | null; handoffTriggered: boolean; pendingResponse?: boolean }>(
+      widget(id) + '/messages', { ...write({ content }), token, asyncWidgetReply: true }),
+  processWidgetReply: (id: string, token: string|undefined, messageId: string) =>
+    request<{ message: Message; aiReply: Message | null; handoffTriggered: boolean }>(
+      widget(id) + '/respond', { ...write({ messageId }), token }),
   sendWidgetFeedback: (id: string, token: string|undefined, rating: number, comment?: string) =>
     request<{ success: boolean }>(widget(id) + '/feedback', { ...write({ rating, comment }), token }),
   getKnowledge: (category?: string, verifiedOnly?: boolean) =>

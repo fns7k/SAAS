@@ -95,7 +95,7 @@ export function LoginView({ busy, error, onSubmit }: {
 
   return <main ref={page} className="vz-login">
     <section className="vz-login-content">
-      <Brand showSubtitle={false} />
+      <Brand inverse showSubtitle={false} />
       <form className="vz-login-form" onSubmit={onSubmit} aria-busy={busy}>
         <div>
           <h1>Acesse sua conta</h1>

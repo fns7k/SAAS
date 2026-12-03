@@ -597,7 +597,8 @@ const color = z.string().regex(/^#[0-9a-f]{6}$/i);
 const brandingAsset = z.preprocess(value => value === '' || value === null ? undefined : value,
   z.union([z.url({protocol:/^https?$/}).max(2048), z.string().regex(/^\/(?!\/)[a-zA-Z0-9/_?=.-]+$/).max(2048)]).optional());
 const brandingInput = z.object({ name: trim(120), theme: z.enum(['light','dark']), primaryColor: color, secondaryColor: color,
-  logoUrl: brandingAsset, faviconUrl: brandingAsset, privacyUrl:sourceUrl });
+  logoUrl: brandingAsset, faviconUrl: brandingAsset, privacyUrl:sourceUrl,
+  widgetPosition: z.enum(['left','right']).optional(), widgetLauncherLabel: trim(60).nullable().optional() });
 apiRouter.get('/branding', route(async (_req,res) => res.json(await getBranding())));
 apiRouter.get('/plan', route(async (req,res) => {
   await requireStaff(req);
@@ -608,8 +609,11 @@ apiRouter.put('/branding', route(async (req,res) => {
   const data = json(brandingInput,req);
   res.json(await transaction(async () => {
     await query(`UPDATE tenants SET display_name=$1,theme=$2,primary_color=$3,secondary_color=$4,
-      logo_url=$5,favicon_url=$6,widget_privacy_url=$7 WHERE id=active_tenant_id()`,
-    [data.name,data.theme,data.primaryColor,data.secondaryColor,data.logoUrl,data.faviconUrl,data.privacyUrl]);
+      logo_url=$5,favicon_url=$6,widget_privacy_url=$7,
+      widget_position=COALESCE($8,widget_position),
+      widget_launcher_label=CASE WHEN $9 THEN $10 ELSE widget_launcher_label END WHERE id=active_tenant_id()`,
+    [data.name,data.theme,data.primaryColor,data.secondaryColor,data.logoUrl,data.faviconUrl,data.privacyUrl,
+      data.widgetPosition,data.widgetLauncherLabel !== undefined,data.widgetLauncherLabel]);
     await audit('TENANT_BRANDING_UPDATED','TENANT',actor,tenantId());
     return getBranding();
   }));
@@ -707,8 +711,9 @@ apiRouter.get('/conversations/:id', route(async (req, res) => {
   await conversations.requireDepartment(actor,conversation.department);
   const sensitive = await can(actor,'contacts.read_sensitive');
   const canReadNotes = await can(actor, 'notes.read');
-  if (!canReadNotes) await audit('SENSITIVE_ACCESS_REDACTED', 'CONVERSATION', actor, id, { fields: ['internalNotes', 'internalMessages'] });
-  res.json({ conversation: redactConversation(conversation,sensitive), messages: await conversations.getMessages(id, canReadNotes),
+  const after = typeof req.query.after === 'string' ? req.query.after : undefined;
+  if (!canReadNotes && !after) await audit('SENSITIVE_ACCESS_REDACTED', 'CONVERSATION', actor, id, { fields: ['internalNotes', 'internalMessages'] });
+  res.json({ conversation: redactConversation(conversation,sensitive), messages: await conversations.getMessagesAfter(id, canReadNotes, after),
     internalNotes: canReadNotes ? await conversations.getNotes(id) : [] });
 }));
 apiRouter.post('/conversations/internal',route(async (req,res) => {
@@ -793,7 +798,16 @@ apiRouter.get('/widget/conversations/:id', route(async (req, res) => {
   await requirePlanFeature('siteChat');
   const id = req.params.id;
   await conversations.verifyWidget(id, widgetToken(req));
-  res.json({ conversation: widgetCase(await conversations.getConversation(id)), messages: await conversations.getMessages(id, false) });
+  const after = typeof req.query.after === 'string' ? req.query.after : undefined;
+  res.json({ conversation: widgetCase(await conversations.getConversation(id)), messages: await conversations.getMessagesAfter(id, false, after) });
+}));
+apiRouter.post('/widget/conversations/:id/respond', widgetLimit, route(async (req, res) => {
+  await requirePlanFeature('siteChat');
+  if (!await channelEnabled('widget')) throw new HttpError(503, 'O widget está desativado.');
+  const { id } = req.params;
+  const { messageId } = json(z.object({ messageId: uuid }), req);
+  await conversations.verifyWidget(id, widgetToken(req));
+  res.json(await conversations.processWidgetReply(id, messageId));
 }));
 apiRouter.post('/widget/conversations/:id/messages', widgetLimit, route(async (req, res) => {
   await requirePlanFeature('siteChat');
@@ -801,7 +815,8 @@ apiRouter.post('/widget/conversations/:id/messages', widgetLimit, route(async (r
   const id = req.params.id;
   await conversations.verifyWidget(id, widgetToken(req));
   const { content } = json(z.object({ content: messageText }), req);
-  res.status(201).json(await conversations.receiveCustomer(id, content));
+  const deferAI = req.get('X-Widget-Async-Reply') === 'true';
+  res.status(201).json(await conversations.receiveCustomer(id, content, undefined, deferAI));
 }));
 apiRouter.post('/widget/conversations/:id/feedback', widgetLimit, route(async (req, res) => {
   await requirePlanFeature('siteChat');

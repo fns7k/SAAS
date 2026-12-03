@@ -205,7 +205,7 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
         <h2 className="vz-module-title">Leads do site</h2>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
-            <thead><tr className="border-b text-xs uppercase text-slate-500">
+            <thead><tr className="border-b text-xs uppercase text-muted-foreground">
               <th className="px-3 py-2">Contato</th><th className="px-3 py-2">Empresa</th>
               <th className="px-3 py-2">Interesse</th><th className="px-3 py-2">Mensagem</th>
               <th className="px-3 py-2">Recebido</th><th className="px-3 py-2">Status</th>
@@ -230,17 +230,17 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
                   <option value="CONVERTED">Convertido</option><option value="ARCHIVED">Arquivado</option>
                 </select></td>
               </tr>)}
-              {!leads.length && <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">Nenhum lead recebido.</td></tr>}
+              {!leads.length && <tr><td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">Nenhum lead recebido.</td></tr>}
             </tbody>
           </table>
         </div>
       </section>
       <section className="vz-module-card space-y-4 lg:col-span-2">
         <h2 className="vz-module-title">Solicitações de pacotes de Créditos de IA</h2>
-        <p className="text-sm text-slate-600">Confirme o pagamento antes de ativar. A concessão entra como saldo extra e não expira.</p>
+        <p className="text-sm text-muted-foreground">Confirme o pagamento antes de ativar. A concessão entra como saldo extra e não expira.</p>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
-            <thead><tr className="border-b text-xs uppercase text-slate-500">
+            <thead><tr className="border-b text-xs uppercase text-muted-foreground">
               <th className="px-3 py-2">Empresa</th><th className="px-3 py-2">Solicitante</th>
               <th className="px-3 py-2">Pacote</th><th className="px-3 py-2">Recebido</th>
               <th className="px-3 py-2">Status</th><th className="px-3 py-2">Ações</th>
@@ -257,7 +257,7 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
                   <button type="button" className="underline" disabled={busy} onClick={()=>processPackageRequest(request,'REJECT')}>Recusar</button>
                 </div>}</td>
               </tr>)}
-              {!packageRequests.length&&<tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">Nenhuma solicitação recebida.</td></tr>}
+              {!packageRequests.length&&<tr><td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">Nenhuma solicitação recebida.</td></tr>}
             </tbody>
           </table>
         </div>

@@ -81,93 +81,102 @@
   --color-status-note-foreground: var(--status-note-foreground);
 }
 
+/*
+ * Dark editorial palette.
+ *
+ * Neutral layered greys carry the interface; colour is reserved for primary
+ * actions and for status (ok / warning / danger). Every surface is opaque so
+ * text keeps its contrast on top of any backdrop.
+ */
 :root {
+  color-scheme: dark;
   --radius: 0.75rem;
-  --background: #f8f9f6;
-  --foreground: #152720;
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.175 0.028 258.5);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.175 0.028 258.5);
-  --primary: #176548;
-  --primary-foreground: oklch(0.992 0.004 163);
-  --secondary: oklch(0.962 0.006 250);
-  --secondary-foreground: oklch(0.24 0.03 258);
-  --muted: #f0f4ef;
-  --muted-foreground: #5d7065;
-  --accent: oklch(0.955 0.012 248);
-  --accent-foreground: oklch(0.19 0.028 258);
-  --destructive: oklch(0.577 0.215 27.325);
-  --destructive-foreground: oklch(0.99 0.003 27);
-  --border: #e0e7e0;
-  --input: #d3ded6;
-  --ring: oklch(0.696 0.17 162.48);
-  --emerald: oklch(0.696 0.17 162.48);
-  --emerald-soft: oklch(0.962 0.032 162.5);
-  --emerald-soft-foreground: oklch(0.415 0.115 163.5);
-  --status-ai: oklch(0.955 0.032 172);
-  --status-ai-foreground: oklch(0.39 0.105 170);
-  --status-info: oklch(0.955 0.026 242);
-  --status-info-foreground: oklch(0.43 0.12 246);
-  --status-warning: oklch(0.965 0.042 84);
-  --status-warning-foreground: oklch(0.47 0.12 68);
-  --status-danger: oklch(0.96 0.03 20);
-  --status-danger-foreground: oklch(0.49 0.165 24);
-  --status-note: oklch(0.98 0.038 90);
-  --status-note-border: oklch(0.89 0.075 84);
-  --status-note-foreground: oklch(0.42 0.095 66);
-  --chart-1: oklch(0.696 0.17 162.48);
-  --chart-2: oklch(0.56 0.145 248);
-  --chart-3: oklch(0.62 0.115 198);
-  --chart-4: oklch(0.75 0.155 82);
-  --chart-5: oklch(0.49 0.04 256);
-  --sidebar: oklch(0.168 0.032 258.5);
-  --sidebar-foreground: oklch(0.935 0.008 250);
-  --sidebar-muted: oklch(0.66 0.022 255);
-  --sidebar-primary: oklch(0.696 0.17 162.48);
-  --sidebar-primary-foreground: oklch(0.14 0.024 165);
-  --sidebar-accent: oklch(0.232 0.035 258.5);
-  --sidebar-accent-foreground: oklch(0.985 0.004 250);
-  --sidebar-border: oklch(0.255 0.03 258.5);
-  --sidebar-ring: oklch(0.696 0.17 162.48);
-  --shadow-subtle: 0 1px 2px 0 oklch(0.16 0.03 258 / 4%), 0 1px 3px 0 oklch(0.16 0.03 258 / 3%);
-  --shadow-elevated: 0 10px 30px -10px oklch(0.16 0.03 258 / 12%), 0 2px 8px -2px oklch(0.16 0.03 258 / 6%);
+  --background: #141414;
+  --foreground: #ededef;
+  --card: #1b1b1d;
+  --card-foreground: #ededef;
+  --popover: #222226;
+  --popover-foreground: #ededef;
+  --primary: #1f7a56;
+  --primary-foreground: #f4fbf7;
+  --secondary: #232327;
+  --secondary-foreground: #ededef;
+  --muted: #232327;
+  --muted-foreground: #a3a3aa;
+  --accent: #26262b;
+  --accent-foreground: #ededef;
+  --destructive: #e5484d;
+  --destructive-foreground: #fdf3f3;
+  --border: #2b2b30;
+  --input: #3a3a41;
+  --ring: #3ecf8e;
+  --emerald: #3ecf8e;
+  --emerald-soft: #1c2a24;
+  --emerald-soft-foreground: #6fe0ab;
+  --status-ai: #1c2a24;
+  --status-ai-foreground: #6fe0ab;
+  --status-info: #1b2430;
+  --status-info-foreground: #8fb4e8;
+  --status-warning: #2a2418;
+  --status-warning-foreground: #e3bd72;
+  --status-danger: #2b1b1c;
+  --status-danger-foreground: #f08d90;
+  --status-note: #2a2418;
+  --status-note-border: #4a3d22;
+  --status-note-foreground: #e3bd72;
+  --chart-1: #3ecf8e;
+  --chart-2: #7aa7f0;
+  --chart-3: #5fc9d8;
+  --chart-4: #e3bd72;
+  --chart-5: #b0b0ba;
+  --sidebar: #121213;
+  --sidebar-foreground: #e6e6e9;
+  --sidebar-muted: #8b8b93;
+  --sidebar-primary: #3ecf8e;
+  --sidebar-primary-foreground: #0d1712;
+  --sidebar-accent: #1f1f22;
+  --sidebar-accent-foreground: #f2f2f4;
+  --sidebar-border: #26262a;
+  --sidebar-ring: #3ecf8e;
+  --shadow-subtle: 0 1px 2px 0 #00000059, 0 1px 3px 0 #00000040;
+  --shadow-elevated: 0 18px 44px -18px #000000a6, 0 4px 12px -4px #00000073;
 }
 
+/* The tenant brand may still request a light shell; keep the tokens coherent. */
 .dark {
   color-scheme: dark;
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
+  --background: #141414;
+  --foreground: #ededef;
+  --card: #1b1b1d;
+  --card-foreground: #ededef;
+  --popover: #222226;
+  --popover-foreground: #ededef;
+  --primary: #1f7a56;
+  --primary-foreground: #f4fbf7;
+  --secondary: #232327;
+  --secondary-foreground: #ededef;
+  --muted: #232327;
+  --muted-foreground: #a3a3aa;
+  --accent: #26262b;
+  --accent-foreground: #ededef;
+  --destructive: #e5484d;
+  --destructive-foreground: #fdf3f3;
+  --border: #2b2b30;
+  --input: #3a3a41;
+  --ring: #3ecf8e;
+  --chart-1: #3ecf8e;
+  --chart-2: #7aa7f0;
+  --chart-3: #5fc9d8;
+  --chart-4: #e3bd72;
+  --chart-5: #b0b0ba;
+  --sidebar: #121213;
+  --sidebar-foreground: #e6e6e9;
+  --sidebar-primary: #3ecf8e;
+  --sidebar-primary-foreground: #0d1712;
+  --sidebar-accent: #1f1f22;
+  --sidebar-accent-foreground: #f2f2f4;
+  --sidebar-border: #26262a;
+  --sidebar-ring: #3ecf8e;
 }
 
 @layer base {
@@ -208,5 +217,29 @@
 
 @utility thin-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: oklch(0.84 0.01 252) transparent;
+  scrollbar-color: #3a3a41 transparent;
+}
+
+/* Print stays clean and high contrast regardless of the dark screen theme. */
+@media print {
+  :root {
+    color-scheme: light;
+    --background: #fff;
+    --foreground: #000;
+    --card: #fff;
+    --card-foreground: #000;
+    --popover: #fff;
+    --popover-foreground: #000;
+    --muted: #fff;
+    --muted-foreground: #333;
+    --border: #bbb;
+    --input: #bbb;
+    --sidebar: #fff;
+    --sidebar-foreground: #000;
+  }
+
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
 }

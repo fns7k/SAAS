@@ -112,7 +112,7 @@ export function Sidebar({ currentView, onNavigate, waitingCount, currentRole, on
           );
         })}
       </nav>
-      {platformAdmin && <a href="/master" className="block rounded-lg border border-white/20 px-3 py-2 text-sm text-white">Painel Dev</a>}
+      {platformAdmin && <a href="/master" className="block rounded-lg border border-sidebar-border px-3 py-2 text-sm text-sidebar-foreground hover:bg-sidebar-accent">Painel Dev</a>}
       <a className="vz-sidebar-product" href="/site">
         <img src="/studios-circle.svg" alt="" width={28} height={28} />
         <span><strong>Circle Atendimento</strong><small>by Studios Circle</small></span>

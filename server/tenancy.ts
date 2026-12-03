@@ -81,9 +81,10 @@ export function legacyEnv(key: string) {
 
 export async function getBranding() {
   const brand = await one<{ id: string; slug: string; name: string; logoUrl: string | null; faviconUrl: string | null;
-    primaryColor: string; secondaryColor: string; privacyUrl:string|null; theme: 'light' | 'dark' }>(`SELECT id,slug,display_name AS name,
+    primaryColor: string; secondaryColor: string; privacyUrl:string|null; theme: 'light' | 'dark'; widgetPosition: 'left' | 'right'; widgetLauncherLabel: string | null }>(`SELECT id,slug,display_name AS name,
     logo_url AS "logoUrl",favicon_url AS "faviconUrl",primary_color AS "primaryColor",secondary_color AS "secondaryColor",
-    widget_privacy_url AS "privacyUrl",theme FROM tenants`);
+    widget_privacy_url AS "privacyUrl",theme, widget_position AS "widgetPosition",
+    widget_launcher_label AS "widgetLauncherLabel" FROM tenants WHERE id=active_tenant_id()`);
   if (!brand) throw new HttpError(404, 'Empresa não encontrada.');
   return brand;
 }

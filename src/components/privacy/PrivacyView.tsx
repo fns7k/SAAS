@@ -117,7 +117,7 @@ export function PrivacyView({ currentUser }: { currentUser: User }) {
           {item.justification && <p className="whitespace-pre-wrap">{item.justification}</p>}
           {item.resolutionNotes && <p className="whitespace-pre-wrap">{item.resolutionNotes}</p>}
           {canManage && item.status !== 'REJECTED' && (item.status !== 'COMPLETED' || item.requestType === 'ACCESS') &&
-            <div className="flex flex-wrap gap-3 py-1 text-emerald-800">
+            <div className="flex flex-wrap gap-3 py-1 text-emerald">
               {item.status === 'PENDING' && <button className="underline" disabled={busy} onClick={() => update(item,'IN_REVIEW')}>Iniciar análise</button>}
               {item.requestType === 'ACCESS' ? <button className="underline" disabled={busy} onClick={() => exportData(item)}>Exportar dados</button> :
                 <button className="underline" disabled={busy} onClick={() => update(item,'COMPLETED')}>{types[item.requestType]}</button>}

@@ -26,11 +26,11 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: strin
 
   render() {
     if (!this.state.error) return this.props.children;
-    return <main style={{ minHeight: '100vh', display: 'grid', placeContent: 'center', gap: 12, padding: 24, color: '#152720', fontFamily: 'Inter, system-ui, sans-serif' }}>
+    return <main style={{ minHeight: '100vh', display: 'grid', placeContent: 'center', gap: 12, padding: 24, color: 'var(--foreground)', fontFamily: 'Inter, system-ui, sans-serif' }}>
       <h1 style={{ margin: 0, fontSize: 22 }}>Não foi possível abrir a plataforma</h1>
-      <p style={{ maxWidth: 640, margin: 0, color: '#5d7065' }}>Ocorreu um erro ao iniciar a interface. Recarregue a página; se continuar, envie esta mensagem ao suporte:</p>
-      <pre style={{ maxWidth: 760, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap', border: '1px solid #e0e7e0', borderRadius: 12, padding: 14, background: '#f5f8f5' }}>{this.state.error}</pre>
-      <button type="button" onClick={() => location.reload()} style={{ justifySelf: 'start', border: 0, borderRadius: 9, padding: '11px 16px', background: '#176548', color: 'white', fontWeight: 700, cursor: 'pointer' }}>Recarregar</button>
+      <p style={{ maxWidth: 640, margin: 0, color: 'var(--muted-foreground)' }}>Ocorreu um erro ao iniciar a interface. Recarregue a página; se continuar, envie esta mensagem ao suporte:</p>
+      <pre style={{ maxWidth: 760, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap', border: '1px solid var(--border)', borderRadius: 12, padding: 14, background: 'var(--card)' }}>{this.state.error}</pre>
+      <button type="button" onClick={() => location.reload()} style={{ justifySelf: 'start', border: 0, borderRadius: 9, padding: '11px 16px', background: 'var(--primary)', color: 'var(--primary-foreground)', fontWeight: 700, cursor: 'pointer' }}>Recarregar</button>
     </main>;
   }
 }
@@ -42,17 +42,17 @@ const rootElement = root;
 function showStartupError(message: string) {
   rootElement.replaceChildren();
   const panel = document.createElement('main');
-  panel.style.cssText = 'min-height:100vh;display:grid;place-content:center;gap:12px;padding:24px;color:#152720;font:14px Inter,system-ui,sans-serif';
+  panel.style.cssText = 'min-height:100vh;display:grid;place-content:center;gap:12px;padding:24px;color:var(--foreground);font:14px Inter,system-ui,sans-serif';
   const title = document.createElement('h1');
   title.textContent = 'Não foi possível abrir a plataforma';
   title.style.cssText = 'margin:0;font-size:22px';
   const detail = document.createElement('pre');
   detail.textContent = message;
-  detail.style.cssText = 'max-width:760px;overflow-wrap:anywhere;white-space:pre-wrap;border:1px solid #e0e7e0;border-radius:12px;padding:14px;background:#f5f8f5';
+  detail.style.cssText = 'max-width:760px;overflow-wrap:anywhere;white-space:pre-wrap;border:1px solid var(--border);border-radius:12px;padding:14px;background:var(--card)';
   const reload = document.createElement('button');
   reload.type = 'button';
   reload.textContent = 'Recarregar';
-  reload.style.cssText = 'justify-self:start;border:0;border-radius:9px;padding:11px 16px;background:#176548;color:white;font-weight:700;cursor:pointer';
+  reload.style.cssText = 'justify-self:start;border:0;border-radius:9px;padding:11px 16px;background:var(--primary);color:var(--primary-foreground);font-weight:700;cursor:pointer';
   reload.addEventListener('click', () => location.reload());
   panel.append(title, detail, reload);
   rootElement.append(panel);

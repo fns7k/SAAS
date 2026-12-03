@@ -15,6 +15,7 @@
 body:has(.cd-site) { overflow-x: clip; }
 
 .cd-site {
+  color-scheme: light;
   --cd-motion-fast: 160ms;
   --cd-motion-base: 220ms;
   --cd-motion-ease: cubic-bezier(.2, .75, .25, 1);
@@ -359,4 +360,19 @@ body:has(.cd-lead-dialog[open]) { overflow: hidden; }
 }
 @media (max-width: 410px) {
   .cd-feature-grid-light { grid-template-columns: 1fr; }
+}
+
+.cd-site-section h2 { text-wrap: balance; }
+.cd-site-hero-copy > p:not(.cd-site-kicker) { text-wrap: pretty; }
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .cd-plans article {
+    transition: border-color var(--cd-motion-base) ease, box-shadow var(--cd-motion-base) ease;
+  }
+
+  .cd-plans article:hover,
+  .cd-plans article:focus-within {
+    border-color: var(--cd-blue);
+    box-shadow: 0 10px 30px #14214212;
+  }
 }

@@ -90,6 +90,10 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
   const transcript = useRef<HTMLDivElement>(null);
   const selection = useRef('');
   selection.current = selected;
+  const afterMessageId = detail?.conversation.id === selected ? detail.messages.at(-1)?.id : undefined;
+  // Kept in a ref so a new message does not rebuild the polling effect and restart its timer.
+  const cursor = useRef<string | undefined>(undefined);
+  cursor.current = afterMessageId;
 
   useEffect(() => {
     api.getDepartments().then(departments => setSectors(departments.map(item => item.name))).catch(() => {});
@@ -100,7 +104,7 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
     let live = true;
     let pending = false;
     const load = async () => {
-      if (pending) return;
+      if (document.visibilityState !== 'visible' || pending) return;
       pending = true;
       try {
         const conversations = await api.getConversations({ status: filter === 'ALL' ? undefined : filter, search, department:sector||undefined });
@@ -113,7 +117,13 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
     };
     const delay = setTimeout(load, 200);
     const timer = setInterval(load, realtimePollMs);
-    return () => { live = false; clearTimeout(delay); clearInterval(timer); };
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      live = false;
+      clearTimeout(delay);
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', load);
+    };
   }, [filter, search, refresh, realtimePollMs, sector]);
 
   useEffect(() => {
@@ -121,15 +131,20 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
     let live = true;
     let pending = false;
     const load = async () => {
-      if (pending) return;
+      if (document.visibilityState !== 'visible' || pending) return;
       pending = true;
+      const after = cursor.current;
       try {
-        const data = await api.getConversation(selected);
+        const data = await api.getConversation(selected, after);
         if (live) {
-          setDetail({
-            ...data,
-            messages: Array.isArray(data.messages) ? data.messages : [],
-            internalNotes: Array.isArray(data.internalNotes) ? data.internalNotes : [],
+          setDetail(previous => {
+            const existing = after && previous?.conversation.id === selected ? previous.messages : [];
+            const known = new Set(existing.map(message => message.id));
+            return {
+              ...data,
+              messages: after ? [...existing, ...data.messages.filter(message => !known.has(message.id))] : data.messages,
+              internalNotes: data.internalNotes,
+            };
           });
           setDetailFailure(undefined);
         }
@@ -138,7 +153,12 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
     };
     void load();
     const timer = setInterval(load, realtimePollMs);
-    return () => { live = false; clearInterval(timer); };
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', load);
+    };
   }, [selected, refresh, realtimePollMs, busy]);
 
   const active = detail?.conversation.id === selected ? detail : undefined;

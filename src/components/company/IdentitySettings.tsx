@@ -23,6 +23,8 @@ export function IdentitySettings({ plan }: { plan?: PlanAccess|null }) {
         name:get('name'), logoUrl:get('logoUrl')||null, faviconUrl:get('faviconUrl')||null,
         privacyUrl:get('privacyUrl')||null, theme:get('theme') as 'light'|'dark',
         primaryColor:get('primaryColor'), secondaryColor:get('secondaryColor'),
+        widgetPosition:get('widgetPosition') === 'left' ? 'left' : 'right',
+        widgetLauncherLabel:get('widgetLauncherLabel') || null,
       }));
       setNotice('Identidade visual atualizada.');
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Não foi possível salvar a aparência.'); }
@@ -33,7 +35,7 @@ export function IdentitySettings({ plan }: { plan?: PlanAccess|null }) {
     <form className="vz-module-card grid gap-3 sm:grid-cols-2" onSubmit={save}>
       <h2 className="vz-module-title col-span-full">Identidade visual</h2>
       <label>Nome de exibição<input name="name" required maxLength={120} className={field} defaultValue={brand.name} /></label>
-      <label>Tema<select name="theme" className={field} defaultValue={brand.theme}>
+      <label>Tema do widget<select name="theme" className={field} defaultValue={brand.theme}>
         <option value="light">Claro</option><option value="dark">Escuro</option>
       </select></label>
       <label>Logotipo (URL)<input name="logoUrl" className={field} defaultValue={brand.logoUrl ?? ''} maxLength={2048} /></label>
@@ -42,6 +44,11 @@ export function IdentitySettings({ plan }: { plan?: PlanAccess|null }) {
       <label>Cor secundária<input name="secondaryColor" className="block h-10 w-20" type="color" defaultValue={brand.secondaryColor} /></label>
       <label className="col-span-full">URL da política de privacidade do chat<input name="privacyUrl" type="url" className={field}
         defaultValue={brand.privacyUrl ?? ''} maxLength={500} /></label>
+      <label>Posição do widget<select name="widgetPosition" className={field} defaultValue={brand.widgetPosition}>
+        <option value="right">Inferior direita</option><option value="left">Inferior esquerda</option>
+      </select></label>
+      <label>Texto do botão do widget<input name="widgetLauncherLabel" className={field} maxLength={60}
+        defaultValue={brand.widgetLauncherLabel ?? ''} placeholder="Fale com a equipe" /></label>
       <button className="vz-primary-button" disabled={busy}>{busy ? 'Salvando…' : 'Salvar identidade visual'}</button>
       {error && <p role="alert" className="vz-feedback col-span-full">{error}</p>}
       {notice && <p role="status" className="col-span-full">{notice}</p>}

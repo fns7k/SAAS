@@ -79,12 +79,15 @@ export const openaiService = {
     billing: { tenantId: string; requestId: string; conversationId?: string }, config?: AIConfiguration) {
     const settings = config ?? await getAIConfig();
     if (!settings.enabled) throw new HttpError(503, 'IA indisponível. Habilite a automação nas configurações.');
-    const plan = await getPlan();
+    const [plan, rag, branding] = await Promise.all([
+      getPlan(),
+      ragService.searchContext(message, settings.toolsEnabled),
+      getBranding(),
+    ]);
     const model = resolveAIModel(settings.modelMode, settings.model, plan?.slug);
     const previous = history.filter(item => !item.isInternal && item.senderType !== 'SYSTEM').slice(-10);
-    const rag = await ragService.searchContext(message, settings.toolsEnabled);
     const prompt = JSON.stringify({ fontes: rag.contextText, historico: previous.map(({ senderType, content }) => ({ senderType, content })), pergunta: message });
-    const instruction = `${settings.systemInstruction}\nTom: ${settings.toneOfVoice}\n${accuracyPolicy}\nO nome da empresa é ${(await getBranding()).name}.`;
+    const instruction = `${settings.systemInstruction}\nTom: ${settings.toneOfVoice}\n${accuracyPolicy}\nO nome da empresa é ${branding.name}.`;
     const apiKey = process.env.OPENAI_API_KEY;
     try {
       const { result, tokensUsed, creditsUsed } = await chargeAIRequest({ ...billing, model }, async () => {

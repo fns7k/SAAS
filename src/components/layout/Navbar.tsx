@@ -111,7 +111,7 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
   return <header className="vz-navbar" ref={header}>
     <div className="vz-mobile-brand">
       <button className="vz-icon-button" type="button" onClick={onOpenMenu} aria-label="Abrir menu"><Menu size={21} /></button>
-      <Brand />
+      <Brand inverse />
     </div>
     {!!availableViews.length && <div className="vz-breadcrumb" aria-label="Localização na plataforma">
       <span>{view.section}</span><ChevronRight size={14} aria-hidden="true" /><strong>{view.title}</strong>

@@ -135,12 +135,13 @@ async function run() {
 
     async function call<T = unknown>(path: string, expected: number, options: {
       method?: string; body?: unknown; role?: 'staff'|'widget'; cookieOverride?: string; host?: string;
-      rawCookie?:string; authorization?:string;
+      rawCookie?:string; authorization?:string; asyncWidgetReply?:boolean;
     } = {}) {
       const headers = new Headers();
       if (options.host) headers.set('Host', options.host);
       if (options.rawCookie) headers.set('Cookie', options.rawCookie);
       if (options.authorization) headers.set('Authorization', options.authorization);
+      if (options.asyncWidgetReply) headers.set('X-Widget-Async-Reply','true');
       if (options.body !== undefined) headers.set('Content-Type', 'application/json');
       if (options.role === 'staff' && (options.cookieOverride ?? cookie)) headers.set('Cookie', (options.cookieOverride ?? cookie)!);
       if (options.role === 'widget' && widgetToken) headers.set('X-Widget-Token', widgetToken);
@@ -216,7 +217,6 @@ async function run() {
     const agentCookie = agentLogin.response.headers.get('set-cookie')?.split(';')[0];
     assert.ok(agentCookie);
     const agentAccess = { ...staff, cookieOverride: agentCookie };
-    await call('/workspace/contacts',200,agentAccess);
     await call('/channel-status',403,agentAccess);
     await call('/integrations',403,agentAccess);
     await call('/company/permissions/AGENT',400,{...staff,method:'PUT',body:{'module.integrations':true}});
@@ -246,6 +246,7 @@ async function run() {
     await call('/company',403,agentAccess);
     await call('/company/dispositions',200,agentAccess);
     await call('/company/permissions/AGENT',200,{...staff,method:'PUT',body:{'module.company':true}});
+    await call('/workspace/contacts',200,agentAccess);
     await call('/company/permissions/AGENT',403,{...agentAccess,method:'PUT',body:{'module.contacts':false}});
     await call('/company/permissions/AGENT',400,{...staff,method:'PUT',body:{'module.finance':true,'module.dashboard':true}});
     await call('/company/permissions/AGENT',200,{...staff,method:'PUT',body:{'module.contacts':false}});
@@ -424,7 +425,7 @@ async function run() {
     const staffCase = '/conversations/' + id;
     await call(widgetCase,404);
     await call(staffCase,401,publicWidget);
-    const received = await call<{ handoffTriggered: boolean; aiReply: unknown }>(widgetCase + '/messages',201,
+    const received = await call<{ message:{id:string}; handoffTriggered: boolean; aiReply: unknown }>(widgetCase + '/messages',201,
       { ...publicWidget, body: { content: 'Quero falar com um atendente humano.' } });
     assert.equal(received.data.handoffTriggered,true);
     assert.equal(received.data.aiReply,null);
@@ -436,10 +437,23 @@ async function run() {
     await call(staffCase + '/notes',201,{ ...staff, body: { content: 'Nota restrita à equipe' } });
     await call(staffCase + '/messages',201,{ ...staff, body: { content: 'Resposta oficial da equipe' } });
     await call(widgetCase + '/messages',201,{ ...publicWidget, body: { content: 'O atendente está vendo?' } });
-    const thread = (await call<{ messages: { content: string; senderType: string }[]; internalNotes?: unknown; conversation: WidgetCase }>(widgetCase,200,publicWidget)).data;
+    const thread = (await call<{ messages: { id:string; content: string; senderType: string }[]; internalNotes?: unknown; conversation: WidgetCase }>(widgetCase,200,publicWidget)).data;
     assert.equal(thread.internalNotes,undefined);
     assert.equal(thread.messages.some(message => message.content === 'Nota restrita à equipe' || message.senderType === 'BOT'),false);
     assert.equal(thread.messages.some(message => message.content === 'Resposta oficial da equipe'),true);
+    const delta = (await call<{messages:{content:string}[]}>(widgetCase + '?after=' + received.data.message.id,200,publicWidget)).data;
+    assert.equal(delta.messages.some(message => message.content === 'Quero falar com um atendente humano.'),false);
+    assert.equal(delta.messages.at(-1)?.content,'O atendente está vendo?');
+    // A cursor from another conversation must degrade to the full thread instead of leaking or truncating.
+    assert.equal((await call<{messages:{content:string}[]}>(widgetCase + '?after=' + randomUUID(),200,publicWidget))
+      .data.messages.some(message => message.content === 'Quero falar com um atendente humano.'),true);
+    // A malformed cursor is ignored rather than rejected, so a stale client can always recover.
+    assert.equal((await call<{messages:{content:string}[]}>(widgetCase + '?after=nao-e-uuid',200,publicWidget))
+      .data.messages.some(message => message.content === 'Quero falar com um atendente humano.'),true);
+    // The staff endpoint must honour the same incremental contract.
+    const staffDelta = (await call<{messages:{content:string}[]}>(staffCase + '?after=' + received.data.message.id,200,staff)).data;
+    assert.equal(staffDelta.messages.some(message => message.content === 'Quero falar com um atendente humano.'),false);
+    assert.equal(staffDelta.messages.some(message => message.content === 'Nota restrita à equipe'),false);
     const privateThread = (await call<{ conversation: Conversation; internalNotes: { content: string }[] }>(staffCase,200,staff)).data;
     assert.equal(privateThread.conversation.assignedUserId,admin.id);
     assert.equal(privateThread.internalNotes[0].content,'Nota restrita à equipe');
@@ -459,6 +473,39 @@ async function run() {
     assert.ok(report.avgFirstResponseTimeSeconds !== null);
     assert.equal((await call<ReportMetrics>('/reports/overview?from=2000-01-01&to=2000-01-02',200,staff)).data.totalConversations,0);
     console.log('✓ Conversa, busca, fila, handoff, pausa da IA, notas restritas, reatribuição, resolução e KPIs');
+
+    // Fast send: the customer message is confirmed and persisted before any AI work starts.
+    const fastSession = (await call<{ conversation: WidgetCase; token: string }>('/widget/conversations',201,{ body: data })).data;
+    const outerToken = widgetToken;
+    widgetToken = fastSession.token;
+    const fastPath = '/widget/conversations/' + fastSession.conversation.id;
+    const fast = await call<{ message: { id: string; senderType: string }; aiReply: unknown; pendingResponse?: boolean }>(
+      fastPath + '/messages',201,{ ...publicWidget, body: { content: 'Preciso de ajuda com meu pedido.' }, asyncWidgetReply: true });
+    assert.equal(fast.data.pendingResponse,true);
+    assert.equal(fast.data.aiReply,null);
+    assert.equal(fast.data.message.senderType,'CUSTOMER');
+    // The message is already readable by the team while the reply is still being produced.
+    const fastCase = (await call<{ messages: { content: string }[] }>(fastPath,200,publicWidget)).data;
+    assert.equal(fastCase.messages.at(-1)?.content,'Preciso de ajuda com meu pedido.');
+    // Without OPENAI_API_KEY the AI step fails and the conversation must fall back to a human.
+    const fastReply = (await call<{ handoffTriggered: boolean }>(fastPath + '/respond',200,
+      { ...publicWidget, body: { messageId: fast.data.message.id } })).data;
+    assert.equal(fastReply.handoffTriggered,true);
+    // Replaying the same message id must not duplicate anything.
+    const replay = (await call<{ handoffTriggered: boolean; aiReply: unknown }>(fastPath + '/respond',200,
+      { ...publicWidget, body: { messageId: fast.data.message.id } })).data;
+    assert.equal(replay.handoffTriggered,false);
+    assert.equal(replay.aiReply,null);
+    const replayCase = (await call<{ conversation: WidgetCase; messages: { content: string }[] }>(fastPath,200,publicWidget)).data;
+    assert.equal(replayCase.conversation.status,'WAITING_FOR_HUMAN');
+    assert.equal(replayCase.messages.filter(message => message.content === 'Preciso de ajuda com meu pedido.').length,1);
+    // A message id from another conversation must not be answerable through this session.
+    await call(fastPath + '/respond',404,{ ...publicWidget, body: { messageId: received.data.message.id } });
+    // An unknown id is rejected, and a malformed one is rejected by schema validation.
+    await call(fastPath + '/respond',404,{ ...publicWidget, body: { messageId: randomUUID() } });
+    await call(fastPath + '/respond',400,{ ...publicWidget, body: { messageId: 'nao-e-uuid' } });
+    widgetToken = outerToken;
+    console.log('✓ Envio rápido confirmado, resposta assíncrona, transbordo por falha da IA e retomada idempotente');
 
     const delivery = (await call<Delivery>('/deliveries',201,{ ...staff, body: { conversationId: id, orderReference: 'PED-TESTE', status: 'PENDING' } })).data;
     await call('/deliveries/' + delivery.id,200,{ ...staff, method: 'PUT', body: { ...delivery, status: 'DELIVERED' } });
@@ -611,8 +658,11 @@ async function run() {
     const fallbackSession = (await call<{ conversation: WidgetCase; token: string }>('/widget/conversations',201,{ body: data })).data;
     widgetToken = fallbackSession.token;
     const fallbackPath = '/widget/conversations/' + fallbackSession.conversation.id;
-    const fallbackReply = await call<{ handoffTriggered: boolean }>(fallbackPath + '/messages',201,
-      { ...publicWidget, body: { content: 'Qual é a capacidade deste copo?' } });
+    const fallbackMessage = await call<{ message: { id: string }; pendingResponse?: boolean }>(fallbackPath + '/messages',201,
+      { ...publicWidget, body: { content: 'Qual é a capacidade deste copo?' }, asyncWidgetReply:true });
+    assert.equal(fallbackMessage.data.pendingResponse,true);
+    const fallbackReply = await call<{ handoffTriggered: boolean }>(
+      fallbackPath + '/respond',200,{ ...publicWidget, body:{messageId:fallbackMessage.data.message.id} });
     assert.equal(fallbackReply.data.handoffTriggered, true);
     const fallbackCase = (await call<{ conversation: WidgetCase; messages: { content: string }[] }>(fallbackPath,200,publicWidget)).data;
     assert.equal(fallbackCase.conversation.status, 'WAITING_FOR_HUMAN');
@@ -716,13 +766,30 @@ async function run() {
     await assert.rejects(withTenant(second.id,() => query(`INSERT INTO contacts(name,channel,tenant_id)
       VALUES('Fora do escopo','WIDGET',$1)`,[tenantId])),{ code:'42501' });
     await call('/widget/config?tenant=vitazza',404,secondaryHost);
-    const branding = { name:'Oficina Azul',theme:'dark',primaryColor:'#152c80',secondaryColor:'#be5a39',logoUrl:'/assets/oficina.png',faviconUrl:'/assets/oficina.ico' };
+    const branding = { name:'Oficina Azul',theme:'dark',primaryColor:'#152c80',secondaryColor:'#be5a39',logoUrl:'/assets/oficina.png',faviconUrl:'/assets/oficina.ico', widgetPosition:'left', widgetLauncherLabel:'Fale com a Oficina' };
     await call('/branding',200,{ ...otherStaff,method:'PUT',body:branding });
     await call('/company',200,{...otherStaff,method:'PUT',body:{messages:{presentation:'Bem-vindo à Oficina Azul',start:'Escolha um setor.'}}});
     const scopedBrand = await call<{branding:typeof branding;enabled:boolean}>('/widget/config?tenant=oficina',200);
     assert.equal(scopedBrand.data.branding.name,branding.name);
     assert.equal(scopedBrand.data.branding.theme,'dark');
     assert.equal(scopedBrand.data.branding.primaryColor,branding.primaryColor);
+    assert.equal(scopedBrand.data.branding.secondaryColor,branding.secondaryColor);
+    assert.equal(scopedBrand.data.branding.widgetPosition,'left');
+    assert.equal(scopedBrand.data.branding.widgetLauncherLabel,'Fale com a Oficina');
+    assert.equal(scopedBrand.response.headers.get('cache-control'),'no-store');
+    const defaultWidget = await call<{branding:typeof branding}>('/widget/config',200);
+    assert.equal(defaultWidget.data.branding.widgetPosition,'right');
+    assert.equal(defaultWidget.data.branding.widgetLauncherLabel,null);
+    await call('/branding',400,{...otherStaff,method:'PUT',body:{...branding,widgetPosition:'center'}});
+    const {widgetPosition,widgetLauncherLabel,...previousBranding} = branding;
+    await call('/branding',200,{...otherStaff,method:'PUT',body:previousBranding});
+    const compatibleWidget = await call<{branding:typeof branding}>('/widget/config?tenant=oficina',200);
+    assert.equal(compatibleWidget.data.branding.widgetPosition,widgetPosition);
+    assert.equal(compatibleWidget.data.branding.widgetLauncherLabel,widgetLauncherLabel);
+    await call('/branding',200,{...otherStaff,method:'PUT',body:{...branding,theme:'light',widgetLauncherLabel:null}});
+    const lightWidget = await call<{branding:typeof branding}>('/widget/config?tenant=oficina',200);
+    assert.equal(lightWidget.data.branding.theme,'light');
+    assert.equal(lightWidget.data.branding.widgetLauncherLabel,null);
     assert.equal((await call<{name:string}>('/branding',200)).data.name,'Vitazza');
     const widgetConfig = await call<{welcome:{presentation:string}}>('/widget/config?tenant=oficina',200);
     assert.equal(widgetConfig.data.welcome.presentation,'Bem-vindo à Oficina Azul');
@@ -759,8 +826,14 @@ async function run() {
     assert.ok((await call<KnowledgeDocument[]>('/knowledge',200,staff)).data.every(item => item.id !== otherDoc.id));
     const otherCase = (await call<{conversation:WidgetCase;token:string}>('/widget/conversations?tenant=oficina',201,{body:data})).data;
     widgetToken = otherCase.token;
-    await call('/widget/conversations/'+otherCase.conversation.id+'/messages?tenant=oficina',201,
-      { ...publicWidget,body:{content:'Preciso de cotação de peças.'} });
+    await call('/widget/conversations/'+otherCase.conversation.id+'/respond?tenant=vitazza',404,
+      { ...publicWidget,body:{messageId:randomUUID()} });
+    const otherMessage = (await call<{message:{id:string};pendingResponse:boolean}>(
+      '/widget/conversations/'+otherCase.conversation.id+'/messages?tenant=oficina',201,
+      { ...publicWidget,body:{content:'Preciso de cotação de peças.'},asyncWidgetReply:true })).data;
+    assert.equal(otherMessage.pendingResponse,true);
+    await call('/widget/conversations/'+otherCase.conversation.id+'/respond?tenant=oficina',200,
+      { ...publicWidget,body:{messageId:otherMessage.message.id} });
     const scopedQueue = (await call<Conversation[]>('/conversations?department=Comercial',200,otherStaff)).data;
     assert.equal(scopedQueue[0].id,otherCase.conversation.id);
     const otherAgentLogin = await call('/auth/login',200,{ ...secondaryHost,body:staffBody });
