@@ -39,7 +39,7 @@ No painel da Vercel, abra o projeto de produção do **Circle Atendimento**, con
 | `OPENAI_MODEL_DEFAULT` | `gpt-5-nano` |
 | `CRON_SECRET` | Opcional. Segredo independente de pelo menos 32 caracteres quando houver agendamento de manutenção |
 
-Enquanto os domínios estiverem pendentes de compra, mantenha `APP_URL=https://circledeskatendimento.vercel.app` e deixe `SAAS_BASE_DOMAIN` sem configuração. Nesse período, a Vitazza usa o endereço da Vercel para `/tenant-login`, `/master` e `/widget`. Após configurar o DNS, aplique os dois valores de domínio da tabela e faça um novo deploy.
+Enquanto os domínios personalizados estiverem em configuração, use `APP_URL=https://circleatendimento.vercel.app` e deixe `SAAS_BASE_DOMAIN` sem configuração. Nesse período, a Vitazza usa o endereço da Vercel para `/tenant-login`, `/master` e `/widget`. Após configurar o DNS, aplique os dois valores de domínio da tabela e faça um novo deploy.
 
 ### Domínios e DNS
 
@@ -70,7 +70,7 @@ Em **Deployments**, acompanhe o deploy do commit até **Ready**. Para conferir o
 3. Para domínio próprio, escolha um plano ativo com o recurso **Domínio próprio**, mantenha a assinatura ativa e salve `atendimento.vitazza.com.br` no campo **Domínio próprio**. Na zona `vitazza.com.br`, publique o TXT com nome `_vitazza.atendimento` e valor `vitazza-tenant=<tenant_id>`, copiando o valor completo mostrado no painel. Após a propagação, clique em **Verificar DNS** e confirme **Domínio verificado**.
 4. Entre no host da empresa em `/tenant-login` e configure nome, logo e cores em **Empresa**. Em `https://app.circleatendimento.com.br/login`, informe o identificador para conferir se o formulário abre no host correto.
 
-Compartilhe o link fixo `https://circledeskatendimento.vercel.app/login/<identificador>` com a equipe de cada empresa. Por exemplo, `/login/vitazza` abre o login da Vitazza. Se a empresa conectar um domínio próprio e verificá-lo, o mesmo link passa a levar ao novo host.
+Compartilhe o link fixo `https://circleatendimento.vercel.app/login/<identificador>` com a equipe de cada empresa. Por exemplo, `/login/vitazza` abre o login da Vitazza. Se a empresa conectar um domínio próprio e verificá-lo, o mesmo link passa a levar ao novo host.
 
 ## 4. Ativar OpenAI e WhatsApp
 

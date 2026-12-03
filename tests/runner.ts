@@ -548,18 +548,26 @@ async function run() {
     process.env.SAAS_BASE_DOMAIN = 'circleatendimento.com.br';
     process.env.APP_URL = 'https://app.circleatendimento.com.br';
     await call('/master/tenants',400,{ ...staff, body:{ ...newTenant, subdomain:'app.circleatendimento.com.br' } });
-    await call('/master/tenants',400,{ ...staff, body:{ ...newTenant, planId:proPlan.id, customDomain:'circledeskatendimento.vercel.app' } });
+    for (const customDomain of ['circleatendimento.vercel.app','circledeskatendimento.vercel.app']) {
+      await call('/master/tenants',400,{ ...staff, body:{ ...newTenant, planId:proPlan.id, customDomain } });
+    }
     const second = (await call<{id:string;subdomain:string}>('/master/tenants',201,{ ...staff, body:newTenant })).data;
     assert.equal(second.subdomain,'oficina.circleatendimento.com.br');
     const secondaryHost = { host:second.subdomain };
     await call('/branding',404,{ host:'dominio-desconhecido.test' });
-    for (const host of ['circleatendimento.com.br','app.circleatendimento.com.br','circledeskatendimento.vercel.app']) {
+    for (const host of ['circleatendimento.com.br','app.circleatendimento.com.br','circleatendimento.vercel.app','circledeskatendimento.vercel.app']) {
       const brand = await call<{name:string}>('/branding',200,{ host });
       assert.equal(brand.data.name,'Vitazza');
     }
     const fallbackLogin = await call<{localLogin:boolean;platformLoginUrl:string}>('/public/tenants/vitazza/access',200,secondaryHost);
     assert.equal(fallbackLogin.data.localLogin,false);
     assert.equal(fallbackLogin.data.platformLoginUrl,'https://app.circleatendimento.com.br/tenant-login');
+    process.env.APP_URL = 'https://circledeskatendimento.vercel.app';
+    const migratedLogin = await call<{platformLoginUrl:string}>('/public/tenants/vitazza/access',200,secondaryHost);
+    assert.equal(migratedLogin.data.platformLoginUrl,'https://circleatendimento.vercel.app/tenant-login');
+    const newHostLogin = await call<{localLogin:boolean}>('/public/tenants/vitazza/access',200,{host:'circleatendimento.vercel.app'});
+    assert.equal(newHostLogin.data.localLogin,true);
+    process.env.APP_URL = 'https://app.circleatendimento.com.br';
     const otherLogin = await call<{user:User}>('/auth/login',200,{ ...secondaryHost, body:newTenant.admin });
     const otherCookie = otherLogin.response.headers.get('set-cookie')?.split(';')[0];
     assert.ok(otherCookie);

@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { legacyPlatformHost, platformHost } from '../shared/platformHosts.js';
 import { HttpError } from './auth.js';
 import { one, tenantId, vitazzaTenantId, withoutTenant, withTenant } from './db.js';
 
@@ -8,8 +9,15 @@ export const baseDomain = () => process.env.SAAS_BASE_DOMAIN?.toLowerCase().trim
 
 export function platformHosts() {
   const configured = URL.parse(process.env.APP_URL ?? '')?.hostname;
-  return [configured, baseDomain(), 'circledeskatendimento.vercel.app', 'localhost', '127.0.0.1', '[::1]']
+  return [configured, baseDomain(), platformHost, legacyPlatformHost, 'localhost', '127.0.0.1', '[::1]']
     .filter((host): host is string => Boolean(host));
+}
+
+export function platformOrigin() {
+  const configured = URL.parse(process.env.APP_URL ?? '');
+  if (configured && configured.hostname !== legacyPlatformHost) return configured.origin;
+  if (configured || process.env.VERCEL === '1') return 'https://' + platformHost;
+  return 'http://localhost:' + (process.env.PORT || '3000');
 }
 
 export function tenantResolver(req: Request, res: Response, next: NextFunction) {

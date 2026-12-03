@@ -6,6 +6,7 @@ import './index.css';
 import { TenantBrand } from './components/layout/TenantBrand';
 
 import { StartupScreen } from './components/layout/StartupScreen';
+import { isHostedPlatform } from '../shared/platformHosts';
 
 const App = lazy(() => import('./App'));
 const WidgetSimulator = lazy(() => import('./components/widget/WidgetSimulator').then(module => ({ default: module.WidgetSimulator })));
@@ -70,7 +71,7 @@ window.addEventListener('unhandledrejection', event => {
 
 const embedded = location.pathname === '/widget';
 const workspaceLogin = /^\/login(?:\/([^/]+))?\/?$/.exec(location.pathname);
-const marketingHost = location.hostname === 'circledeskatendimento.vercel.app';
+const marketingHost = isHostedPlatform(location.hostname);
 const marketing = location.pathname === '/site' || (marketingHost && location.pathname === '/');
 createRoot(rootElement).render(<AppErrorBoundary><Suspense fallback={<StartupScreen message="Carregando página…" />}>{marketing ? <LandingPage /> : workspaceLogin ? <WorkspaceLogin companyCode={workspaceLogin[1]} /> : <TenantBrand embedded={embedded}>
   {embedded ? <WidgetSimulator embedded /> : <App />}

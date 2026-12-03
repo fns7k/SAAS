@@ -16,7 +16,7 @@ import { aiCreditPackages, type AICreditPackageCode } from './ai-credit-packages
 import { ragService } from './rag.js';
 import * as company from './company.js';
 import * as platform from './platform.js';
-import { checkPlanLimit, getBranding, getPlan, isPlatformAdministrator, legacyEnv, platformHosts, requirePlanFeature, type PlanFeature } from './tenancy.js';
+import { checkPlanLimit, getBranding, getPlan, isPlatformAdministrator, legacyEnv, platformHosts, platformOrigin, requirePlanFeature, type PlanFeature } from './tenancy.js';
 import type { User } from './types.js';
 import { modulePermission, roleSupportsModule, workspaceModules } from '../src/moduleAccess.js';
 import { enforceModuleAccess } from './module-access.js';
@@ -76,7 +76,7 @@ apiRouter.get('/public/tenants/:slug/access', route(async (req, res) => {
     if (!tenant) throw new HttpError(404, 'Empresa não encontrada.');
     const usePlatformLogin = !tenant.host && tenant.id === vitazzaTenantId;
     const platformLoginUrl = usePlatformLogin && !isVitazzaRequest
-      ? new URL('/tenant-login', process.env.APP_URL || 'http://localhost:' + (process.env.PORT || '3000')).href
+      ? new URL('/tenant-login', platformOrigin()).href
       : null;
     res.json({ slug:tenant.slug, displayName:tenant.displayName, host:tenant.host,
       localLogin: usePlatformLogin && isVitazzaRequest, platformLoginUrl });
