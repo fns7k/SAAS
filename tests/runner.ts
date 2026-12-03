@@ -217,6 +217,35 @@ async function run() {
     assert.ok(agentCookie);
     const agentAccess = { ...staff, cookieOverride: agentCookie };
     await call('/workspace/contacts',200,agentAccess);
+    await call('/channel-status',403,agentAccess);
+    await call('/integrations',403,agentAccess);
+    await call('/company/permissions/AGENT',400,{...staff,method:'PUT',body:{'module.integrations':true}});
+    let supervisorCookie: string | undefined;
+    for (const role of ['SUPERVISOR','AUDITOR'] as const) {
+      const email = role.toLowerCase() + '@channels.example.test';
+      const password = 'teste-perfil-canais-2026';
+      await call('/auth/users',201,{...staff,body:{name:'Perfil teste '+role,email,password,role,department:'SAC'}});
+      const result = await call('/auth/login',200,{body:{email,password}});
+      const roleCookie = result.response.headers.get('set-cookie')?.split(';')[0];
+      assert.ok(roleCookie);
+      if (role === 'SUPERVISOR') supervisorCookie = roleCookie;
+      const access = { ...staff, cookieOverride: roleCookie };
+      await call('/channel-status',role === 'SUPERVISOR' ? 200 : 403,access);
+      await call('/integrations',role === 'SUPERVISOR' ? 200 : 403,access);
+      await call('/integrations/widget/test',403,{...access,body:{}});
+    }
+    assert.ok(supervisorCookie);
+    const supervisorAccess = {...staff,cookieOverride:supervisorCookie};
+    await call('/company/permissions/SUPERVISOR',200,{...staff,method:'PUT',body:{'module.inbox':false}});
+    await call('/channel-status',200,supervisorAccess);
+    await call('/company/permissions/SUPERVISOR',200,{...staff,method:'PUT',body:{'module.inbox':true,'module.integrations':false}});
+    await call('/channel-status',403,supervisorAccess);
+    await call('/integrations',403,supervisorAccess);
+    await call('/company/permissions/SUPERVISOR',200,{...staff,method:'PUT',body:{'module.integrations':true}});
+    await call('/company/permissions/AGENT',200,{...staff,method:'PUT',body:{'module.company':false}});
+    await call('/company',403,agentAccess);
+    await call('/company/dispositions',200,agentAccess);
+    await call('/company/permissions/AGENT',200,{...staff,method:'PUT',body:{'module.company':true}});
     await call('/company/permissions/AGENT',403,{...agentAccess,method:'PUT',body:{'module.contacts':false}});
     await call('/company/permissions/AGENT',400,{...staff,method:'PUT',body:{'module.finance':true,'module.dashboard':true}});
     await call('/company/permissions/AGENT',200,{...staff,method:'PUT',body:{'module.contacts':false}});
@@ -502,7 +531,7 @@ async function run() {
     // The production catalogue/RAG baseline is installed by migration 005.
     // Deleting the test document must not remove approved Vitazza sources.
     assert.equal((await search('Conteúdo de teste do documento')).data.citations.length,0);
-    const events = (await call<{ action: string; userId: string }[]>('/audit-logs?search=' + admin.email,200,staff)).data;
+    const events = (await call<{ action: string; userId: string }[]>('/audit-logs?limit=200&search=' + admin.email,200,staff)).data;
     for (const action of ['USER_LOGIN_SUCCESS','INTERNAL_NOTE_ADDED','CONVERSATION_TAKEN_BY_AGENT','AI_CONFIG_UPDATED','PRODUCT_CREATED',
       'PRODUCT_DELETED','KNOWLEDGE_UPDATED','LGPD_DATA_EXPORTED','LGPD_DATA_DELETED','DELIVERY_UPDATED']) {
       assert.ok(events.some(event => event.action === action && event.userId === admin.id), action);

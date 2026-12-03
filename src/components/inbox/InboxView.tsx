@@ -75,6 +75,11 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
   const [selected, setSelected] = useState('');
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof api.getConversation>>>();
   const [tab, setTab] = useState<'case'|'notes'>('case');
+  const canReadNotes = currentUser.permissions?.['notes.read'] === true;
+  const canWriteNotes = currentUser.permissions?.['notes.write'] === true;
+  const canOpenNotes = canReadNotes || canWriteNotes;
+  const notesOpen = canOpenNotes && tab === 'notes';
+  const canReadContact = currentUser.permissions?.['contacts.read_sensitive'] === true;
   const [pane, setPane] = useState<(typeof panes)[number][0]>('queue');
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState('');
@@ -322,11 +327,13 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
         </div>
         {c && active ? <>
           <div className="vit-inbox-case-tabs" role="group" aria-label="Detalhes e notas">
-            <button type="button" aria-pressed={tab === 'case'} onClick={() => setTab('case')}>Ficha</button>
-            <button type="button" aria-pressed={tab === 'notes'} onClick={() => setTab('notes')}><StickyNote size={14} /> Notas <span>{active.internalNotes.length}</span></button>
+            <button type="button" aria-pressed={!notesOpen} onClick={() => setTab('case')}>Ficha</button>
+            {canOpenNotes && <button type="button" aria-pressed={notesOpen} onClick={() => setTab('notes')}>
+              <StickyNote size={14} /> Notas {canReadNotes && <span>{active.internalNotes.length}</span>}
+            </button>}
           </div>
           <div className="vit-inbox-scroll vit-inbox-case-body">
-            {tab === 'case' ? <>
+            {!notesOpen ? <>
               <div className="vit-inbox-case-profile">
                 <ContactAvatar name={c.contactName} />
                 <div className="min-w-0"><strong className="vit-inbox-truncate" title={c.contactName}>{c.contactName}</strong>
@@ -335,8 +342,10 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
               <div className="vit-inbox-case-group">
                 <h4><UserRound size={14} /> Contato</h4>
                 <dl>
-                  <div><dt>E-mail</dt><dd>{c.contactEmail || 'Não informado'}</dd></div>
-                  <div><dt>Telefone</dt><dd>{c.contactPhone || 'Não informado'}</dd></div>
+                  {canReadContact && <>
+                    <div><dt>E-mail</dt><dd>{c.contactEmail || 'Não informado'}</dd></div>
+                    <div><dt>Telefone</dt><dd>{c.contactPhone || 'Não informado'}</dd></div>
+                  </>}
                   <div><dt>Consentimento</dt><dd>{c.consentAt ? time(c.consentAt) + (c.consentVersion ? ' · v' + c.consentVersion : '') : 'Sem registro'}</dd></div>
                 </dl>
               </div>
@@ -373,12 +382,12 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
               </details>}
             </> : <>
               <p className="vit-inbox-private"><LockKeyhole size={14} /> Apenas a equipe vê estas notas.</p>
-              {writable && <form className="vit-inbox-note-form" onSubmit={event => submit(event, data => api.addInternalNote(c.id, String(data.get('note'))))}>
+              {writable && canWriteNotes && <form className="vit-inbox-note-form" onSubmit={event => submit(event, data => api.addInternalNote(c.id, String(data.get('note'))))}>
                 <textarea className="vit-inbox-field" aria-label="Nota interna" name="note" placeholder="Escreva uma nota interna…" required maxLength={8000} rows={3} />
                 <button className="vit-inbox-button" disabled={busy}>Adicionar nota</button>
               </form>}
-              {active.internalNotes.length === 0 && <p className="vit-inbox-no-notes">Nenhuma nota registrada.</p>}
-              {active.internalNotes.map(note => <article className="vit-inbox-note" key={note.id}>
+              {canReadNotes && active.internalNotes.length === 0 && <p className="vit-inbox-no-notes">Nenhuma nota registrada.</p>}
+              {canReadNotes && active.internalNotes.map(note => <article className="vit-inbox-note" key={note.id}>
                 <strong>{note.authorName}</strong><p>{note.content}</p>
                 <time dateTime={note.createdAt}><Clock3 size={12} /> {time(note.createdAt)}</time>
               </article>)}

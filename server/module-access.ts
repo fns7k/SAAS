@@ -4,7 +4,7 @@ import { HttpError, requireStaff } from './auth.js';
 import { one } from './db.js';
 
 const routes: Array<[RegExp, WorkspaceModule]> = [
-  [/^\/(?:conversations|channel-status)(?:\/|$)/, 'inbox'],
+  [/^\/conversations(?:\/|$)/, 'inbox'],
   [/^\/workspace\/(?:contacts|wallets|tags)(?:\/|$)/, 'contacts'],
   [/^\/workspace\/tickets(?:\/|$)/, 'tickets'],
   [/^\/workspace\/calls(?:\/|$)/, 'calls'],
@@ -19,7 +19,7 @@ const routes: Array<[RegExp, WorkspaceModule]> = [
   [/^\/knowledge(?:\/|$)/, 'knowledge'],
   [/^\/products(?:\/|$)/, 'catalog'],
   [/^\/ai\/(?:config|simulate|credits)(?:\/|$)/, 'ai-config'],
-  [/^\/integrations(?:\/|$)/, 'integrations'],
+  [/^\/(?:integrations|channel-status)(?:\/|$)/, 'integrations'],
   [/^\/workspace\/funnels(?:\/|$)/, 'funnels'],
   [/^\/workspace\/monitor(?:\/|$)/, 'monitor'],
   [/^\/workspace\/analytics(?:\/|$)/, 'analytics'],
@@ -40,7 +40,8 @@ export const enforceModuleAccess: RequestHandler = (req, _res, next) => {
     (read && (path === '/company/departments' || path === '/auth/users'))) return next();
 
   const module = path === '/branding' && !read ? 'company' : routes.find(([pattern]) => pattern.test(path))?.[1];
-  const modules: WorkspaceModule[] = /^\/workspace\/templates(?:\/|$)/.test(path) ? ['replies', 'campaigns'] :
+  const modules: WorkspaceModule[] = read && path === '/company/dispositions' ? ['company', 'inbox'] :
+    /^\/workspace\/templates(?:\/|$)/.test(path) ? ['replies', 'campaigns'] :
     module ? [module] : [];
   if (!modules.length) return next();
 

@@ -22,7 +22,7 @@ export const moduleRules = {
   knowledge: { roles: everyone },
   catalog: { roles: everyone },
   'ai-config': { roles: management },
-  integrations: { roles: everyone },
+  integrations: { roles: management },
   funnels: { roles: management },
   monitor: { roles: management },
   analytics: { roles: management },
@@ -36,6 +36,10 @@ export const moduleRules = {
 export type WorkspaceModule = keyof typeof moduleRules;
 export const workspaceModules = Object.keys(moduleRules) as WorkspaceModule[];
 export const modulePermission = (module: WorkspaceModule) => `module.${module}` as const;
+
+export function isManager(role: Role) {
+  return management.some(manager => manager === role);
+}
 
 export function roleSupportsModule(role: Role, module: WorkspaceModule) {
   const rule: Rule = moduleRules[module];

@@ -36,24 +36,33 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
   const [copyMessage,setCopyMessage]=useState('');
   const copyTimer=useRef<ReturnType<typeof setTimeout> | null>(null);
   const queueAvailable = availableViews.includes('inbox');
+  const channelsAvailable = availableViews.includes('integrations');
   useEffect(()=>{
     void fetch('/api/v1/account').then(r=>r.ok?r.json():undefined).then(data=>{
       if(data&&typeof data.name==='string'&&typeof data.id==='string')setAccount(data);
     }).catch(()=>{});
   }, []);
   useEffect(()=>{
-    if (!queueAvailable) return;
-    void fetch('/api/v1/channel-status').then(async r=>{
+    if (!channelsAvailable) {
+      setChannels([]);
+      setChannelsUnavailable(false);
+      return;
+    }
+    const controller = new AbortController();
+    void fetch('/api/v1/channel-status',{signal:controller.signal}).then(async r=>{
       if(!r.ok)throw new Error('Não foi possível consultar os canais.');
       const data:unknown=await r.json();
       if(!Array.isArray(data))throw new Error('Resposta de canais inválida.');
+      if(controller.signal.aborted)return;
       setChannels(data);
       setChannelsUnavailable(false);
     }).catch(()=>{
+      if(controller.signal.aborted)return;
       setChannels([]);
       setChannelsUnavailable(true);
     });
-  },[queueAvailable]);
+    return () => controller.abort();
+  },[channelsAvailable,currentUser.id]);
   useEffect(() => {
     function closeMenus(event: PointerEvent | KeyboardEvent) {
       if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
@@ -108,7 +117,7 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
       <span>{view.section}</span><ChevronRight size={14} aria-hidden="true" /><strong>{view.title}</strong>
     </div>}
     <div className="vz-nav-actions">
-      {queueAvailable && <details className="vz-popover">
+      {channelsAvailable && <details className="vz-popover">
         <summary className="vz-channels-trigger">Canais <ChevronDown size={14} aria-hidden="true" /></summary>
         <div className="vz-popover-panel">
           <strong className="vz-popover-title">Status dos canais</strong>
@@ -121,13 +130,15 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
             </li>)}</ul>}
           <div className="vz-popover-actions">
             {availableViews.includes('calls') && <button type="button" onClick={event => openPage(event.currentTarget, 'calls')}><Phone size={16} aria-hidden="true" /> Webphone</button>}
-            {availableViews.includes('integrations') && <button type="button" onClick={event => openPage(event.currentTarget, 'integrations')}><Settings2 size={16} aria-hidden="true" /> Configurar canais</button>}
+            <button type="button" onClick={event => openPage(event.currentTarget, 'integrations')}>
+              <Settings2 size={16} aria-hidden="true" /> {currentUser.role === 'ADMIN' ? 'Configurar canais' : 'Ver integrações'}
+            </button>
           </div>
         </div>
       </details>}
-      <span className="vz-ai-status" data-state={aiStatus.state} role="status" aria-label={aiStatus.detail} title={aiStatus.detail}>
+      {availableViews.includes('ai-config') && <span className="vz-ai-status" data-state={aiStatus.state} role="status" aria-label={aiStatus.detail} title={aiStatus.detail}>
         <span aria-hidden="true" /> <span className="vz-ai-label">{aiStatus.label}</span>
-      </span>
+      </span>}
       {queueAvailable && <details className="vz-popover">
         <summary className="vz-icon-button vz-bell" aria-label={waiting ? `Notificações. ${waiting} em espera` : 'Notificações'}>
           <Bell size={19} aria-hidden="true" />{!!waiting && <i aria-hidden="true" />}

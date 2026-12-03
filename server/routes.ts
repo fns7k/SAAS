@@ -132,7 +132,7 @@ apiRouter.use((req, _res, next) => {
 apiRouter.use(enforceModuleAccess);
 
 apiRouter.get('/channel-status',route(async(req,res)=>{
-  const actor = await requireStaff(req,staffRoles);
+  const actor = await requireStaff(req,manager);
   const sections = await conversations.agentDepartments(actor);
   const integrations = await listIntegrations();
   const configured = {

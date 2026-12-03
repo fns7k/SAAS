@@ -9,7 +9,7 @@ import { api, ApiError, type PlanAccess } from './api/client';
 import type { User } from './types';
 import hero from './assets/vitazza-folhas-1496t-vd.webp';
 import { useBrand } from './components/layout/TenantBrand';
-import { canAccessModule } from './moduleAccess';
+import { canAccessModule, isManager } from './moduleAccess';
 import { useScrollReveal } from './components/layout/useScrollReveal';
 
 const InboxView = lazy(() => import('./components/inbox/InboxView').then(module => ({ default: module.InboxView })));
@@ -126,13 +126,19 @@ export default function App() {
   const availableViews = navViews.filter(module => canAccessModule(user, module) && viewAvailable(module, plan));
   const view = availableViews.includes(requestedView) ? requestedView : availableViews[0] ?? 'inbox';
   const hasViews = availableViews.length > 0;
+  const managerAccess = isManager(user.role);
+  const workspaceLookups = {
+    inboxAccess,
+    contactsAccess: availableViews.includes('contacts'),
+    departmentsAccess: user.permissions?.['company.read'] === true,
+  };
 
   const pages = {
     inbox: <InboxView currentUser={user} users={users} pollMs={pollMs} />,
     widget: <WidgetSimulator />,
     dashboard: <DashboardView />,
-    knowledge: <KnowledgeView canEdit={user.role === 'ADMIN' || user.role === 'SUPERVISOR'} />,
-    catalog: <CatalogView canEdit={user.role === 'ADMIN' || user.role === 'SUPERVISOR'} />,
+    knowledge: <KnowledgeView canEdit={managerAccess} />,
+    catalog: <CatalogView canEdit={managerAccess} />,
     'ai-config': <AIConfigView canManageCredits={user.role === 'ADMIN'} />,
     integrations: <IntegrationsView canConfigure={user.role === 'ADMIN'} />,
     privacy: <PrivacyView currentUser={user} />,
@@ -142,19 +148,19 @@ export default function App() {
       onUserCreated={profile => setUsers(previous => [...previous.filter(item => item.id !== profile.id), ...(profile.isActive ? [profile] : [])])} />,
     company: <CompanyView canEdit={Boolean(user.permissions?.['company.write'])} administrator={user.role === 'ADMIN'} plan={plan} />,
     finance: <FinanceView canEdit={Boolean(user.permissions?.['billing.write'])} />,
-    contacts: <WorkspaceView moduleId="contacts" canManage={user.role === 'ADMIN' || user.role === 'SUPERVISOR'} />,
-    tickets: <WorkspaceView moduleId="tickets" />,
-    calls: <WorkspaceView moduleId="calls" />,
-    replies: <WorkspaceView moduleId="replies" />,
-    automations: <WorkspaceView moduleId="automations" />,
-    campaigns: <WorkspaceView moduleId="campaigns" />,
+    contacts: <WorkspaceView moduleId="contacts" canManage={managerAccess} />,
+    tickets: <WorkspaceView moduleId="tickets" canManage={managerAccess} {...workspaceLookups} />,
+    calls: <WorkspaceView moduleId="calls" canManage={managerAccess} {...workspaceLookups} />,
+    replies: <WorkspaceView moduleId="replies" canManage={managerAccess} />,
+    automations: <WorkspaceView moduleId="automations" canManage={managerAccess} {...workspaceLookups} />,
+    campaigns: <WorkspaceView moduleId="campaigns" canManage={managerAccess} {...workspaceLookups} />,
     funnels: <WorkspaceView moduleId="funnels" />,
     monitor: <WorkspaceView moduleId="monitor" />,
     analytics: <WorkspaceView moduleId="analytics" />,
-    webhooks: <WorkspaceView moduleId="webhooks" />,
+    webhooks: <WorkspaceView moduleId="webhooks" canManage={user.permissions?.['integrations.write'] === true} />,
     'webhook-events': <WorkspaceView moduleId="webhook-events" />,
-    'api-keys': <WorkspaceView moduleId="api-keys" />,
-    agents: <WorkspaceView moduleId="agents" />,
+    'api-keys': <WorkspaceView moduleId="api-keys" canManage={user.permissions?.['integrations.write'] === true} />,
+    agents: <WorkspaceView moduleId="agents" canManage={user.permissions?.['company.write'] === true} />,
   };
 
   function navigate(next: NavView) {
