@@ -39,7 +39,7 @@ No painel da Vercel, abra o projeto de produção do **Circle Atendimento**, con
 | `OPENAI_MODEL_DEFAULT` | `gpt-5-nano` |
 | `CRON_SECRET` | Opcional. Segredo independente de pelo menos 32 caracteres quando houver agendamento de manutenção |
 
-Enquanto os domínios personalizados estiverem em configuração, use `APP_URL=https://circleatendimento.vercel.app` e deixe `SAAS_BASE_DOMAIN` sem configuração. Nesse período, a Vitazza usa o endereço da Vercel para `/tenant-login`, `/master` e `/widget`. Após configurar o DNS, aplique os dois valores de domínio da tabela e faça um novo deploy.
+Enquanto os domínios personalizados estiverem em configuração, use `APP_URL=https://circleatendimento.vercel.app` e deixe `SAAS_BASE_DOMAIN` sem configuração. Nesse período, a Vitazza usa o endereço da Vercel para `/login/vitazza`, `/master` e `/widget`. Após configurar o DNS, aplique os dois valores de domínio da tabela e faça um novo deploy.
 
 ### Domínios e DNS
 

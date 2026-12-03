@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, MapPin } from 'lucide-react';
 import { api } from '../../api/client';
 import hero from '../../assets/vitazza-folhas-1496t-vd.webp';
@@ -9,7 +9,7 @@ import './workspace-login.css';
 
 async function companyLoginUrl(company: string) {
   const { host, localLogin, platformLoginUrl } = await api.getTenantAccess(company);
-  if (localLogin) return '/tenant-login';
+  if (localLogin) return null;
   if (platformLoginUrl) return platformLoginUrl;
   if (!host) throw new Error('O endereço de acesso desta empresa está indisponível.');
   const port = host.endsWith('.localhost') && location.port ? ':' + location.port : '';
@@ -20,10 +20,11 @@ const companyLookupError = (failure: unknown) =>
   failure instanceof Error ? failure.message : 'Não foi possível localizar a empresa.';
 const companyCodePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
+export function WorkspaceLogin({ companyCode, localWorkspace }: { companyCode?: string; localWorkspace: ReactNode }) {
   const page = useRef<HTMLElement>(null);
   useEntrance(page, 'section > .cd-workspace-brand, section > h1, section > p, section > form');
   const [error, setError] = useState('');
+  const [showLocalWorkspace, setShowLocalWorkspace] = useState(false);
 
   useEffect(() => { document.title = 'Entrar | Circle Atendimento'; }, []);
 
@@ -36,7 +37,9 @@ export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
         if (!companyCodePattern.test(company))
           throw new Error('O código da empresa neste link é inválido.');
         const url = await companyLoginUrl(company);
-        if (active) location.replace(url);
+        if (!active) return;
+        if (url === null) setShowLocalWorkspace(true);
+        else location.replace(url);
       } catch (failure) {
         if (active) setError(failure instanceof URIError ? 'O código da empresa neste link é inválido.' : companyLookupError(failure));
       }
@@ -54,6 +57,8 @@ export function WorkspaceLogin({ companyCode }: { companyCode?: string }) {
     }
     location.assign('/login/' + company);
   }
+
+  if (showLocalWorkspace) return localWorkspace;
 
   return <main ref={page} className="cd-workspace-login">
     <section aria-labelledby="workspace-title">

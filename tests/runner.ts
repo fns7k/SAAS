@@ -561,10 +561,10 @@ async function run() {
     }
     const fallbackLogin = await call<{localLogin:boolean;platformLoginUrl:string}>('/public/tenants/vitazza/access',200,secondaryHost);
     assert.equal(fallbackLogin.data.localLogin,false);
-    assert.equal(fallbackLogin.data.platformLoginUrl,'https://app.circleatendimento.com.br/tenant-login');
+    assert.equal(fallbackLogin.data.platformLoginUrl,'https://app.circleatendimento.com.br/login/vitazza');
     process.env.APP_URL = 'https://circledeskatendimento.vercel.app';
     const migratedLogin = await call<{platformLoginUrl:string}>('/public/tenants/vitazza/access',200,secondaryHost);
-    assert.equal(migratedLogin.data.platformLoginUrl,'https://circleatendimento.vercel.app/tenant-login');
+    assert.equal(migratedLogin.data.platformLoginUrl,'https://circleatendimento.vercel.app/login/vitazza');
     const newHostLogin = await call<{localLogin:boolean}>('/public/tenants/vitazza/access',200,{host:'circleatendimento.vercel.app'});
     assert.equal(newHostLogin.data.localLogin,true);
     process.env.APP_URL = 'https://app.circleatendimento.com.br';

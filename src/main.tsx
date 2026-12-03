@@ -73,6 +73,11 @@ const embedded = location.pathname === '/widget';
 const workspaceLogin = /^\/login(?:\/([^/]+))?\/?$/.exec(location.pathname);
 const marketingHost = isHostedPlatform(location.hostname);
 const marketing = location.pathname === '/site' || (marketingHost && location.pathname === '/');
-createRoot(rootElement).render(<AppErrorBoundary><Suspense fallback={<StartupScreen message="Carregando página…" />}>{marketing ? <LandingPage /> : workspaceLogin ? <WorkspaceLogin companyCode={workspaceLogin[1]} /> : <TenantBrand embedded={embedded}>
+const tenantWorkspace = <TenantBrand embedded={embedded}>
   {embedded ? <WidgetSimulator embedded /> : <App />}
-</TenantBrand>}</Suspense></AppErrorBoundary>);
+</TenantBrand>;
+createRoot(rootElement).render(<AppErrorBoundary><Suspense fallback={<StartupScreen message="Carregando página…" />}>
+  {marketing ? <LandingPage /> : workspaceLogin
+    ? <WorkspaceLogin companyCode={workspaceLogin[1]} localWorkspace={tenantWorkspace} />
+    : tenantWorkspace}
+</Suspense></AppErrorBoundary>);

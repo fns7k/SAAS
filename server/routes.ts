@@ -76,7 +76,7 @@ apiRouter.get('/public/tenants/:slug/access', route(async (req, res) => {
     if (!tenant) throw new HttpError(404, 'Empresa não encontrada.');
     const usePlatformLogin = !tenant.host && tenant.id === vitazzaTenantId;
     const platformLoginUrl = usePlatformLogin && !isVitazzaRequest
-      ? new URL('/tenant-login', platformOrigin()).href
+      ? new URL('/login/' + encodeURIComponent(slug), platformOrigin()).href
       : null;
     res.json({ slug:tenant.slug, displayName:tenant.displayName, host:tenant.host,
       localLogin: usePlatformLogin && isVitazzaRequest, platformLoginUrl });
