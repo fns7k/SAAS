@@ -1,50 +1,56 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useInView, useReducedMotion, useScroll } from 'framer-motion';
-import { RevealText } from '../motion/RevealText';
+import { useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { SignalField } from '../canvas/SignalField';
 
-const Stage = lazy(() => import('../canvas/ProductStage3D'));
 const features = [
-  ['Chat no site', 'Receba conversas diretamente nas páginas da sua empresa.'],
-  ['Base de conhecimento', 'Use documentos e catálogo como contexto para as respostas.'],
-  ['Central Humana', 'Acompanhe a fila e dê continuidade com o histórico da conversa.'],
-  ['WhatsApp Oficial', 'Reúna as conversas do WhatsApp e do chat web no painel.'],
+  ['Chat no site', 'Receba conversas diretamente nas páginas da sua empresa.', 'Site'],
+  ['Base de conhecimento', 'Use documentos e catálogo como contexto para as respostas.', 'Contexto'],
+  ['Central Humana', 'Acompanhe a fila e dê continuidade com o histórico da conversa.', 'Time'],
+  ['WhatsApp Oficial', 'Reúna as conversas do WhatsApp e do chat web no painel.', 'Canal'],
 ] as const;
 
-class StageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? null : this.props.children; }
-}
-
-export function InteractiveShowcase({ items = features }: { items?: readonly (readonly [string, string])[] }) {
-  const stage = useRef<HTMLDivElement>(null);
-  const visible = useInView(stage);
-  const [ready, setReady] = useState(false);
-  const [selected, setSelected] = useState<number | null>(0);
+export function InteractiveShowcase() {
+  const [selected, setSelected] = useState(0);
   const [hovered, setHovered] = useState<number | null>(null);
   const active = hovered ?? selected;
   const reduced = useReducedMotion();
-  const { scrollYProgress } = useScroll({ target: stage });
-  useEffect(() => {
-    if (!visible) return;
-    try {
-      const gl = document.createElement('canvas').getContext('webgl2');
-      if (!gl) return;
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-      setReady(true);
-    } catch { /* without WebGL2 the CSS sculpture stays */ }
-  }, [visible]);
-  return <section id="vitrine" className="editorial-showcase px-5 py-24 text-center">
-    <RevealText><p className="editorial-kicker">A plataforma</p><h2>Um centro para<br /> toda conversa.</h2></RevealText>
-    <div ref={stage} className="editorial-stage">
-      <div className="editorial-sculpture" aria-hidden="true"><i /><i /><i /></div>
-      {ready && visible && <div className="absolute inset-0" aria-hidden="true"><StageBoundary><Suspense fallback={null}><Stage progress={scrollYProgress} reduced={Boolean(reduced)} /></Suspense></StageBoundary></div>}
-      <div className="editorial-hotspots" aria-label="Diferenciais">{items.map(([label], index) =>
-        <button key={label} type="button" aria-expanded={active === index} aria-controls="editorial-detail"
-          onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(index); }}
-          onPointerLeave={() => setHovered(null)}
-          onClick={() => { setHovered(null); setSelected(current => current === index ? null : index); }}>{label}</button>)}</div>
-      <div id="editorial-detail" className="editorial-detail" aria-live="polite">{active !== null && <><strong>{items[active][0]}</strong><p>{items[active][1]}</p></>}</div>
+  const [name, copy, tag] = features[active];
+
+  return <section id="vitrine" className="signal-platform">
+    <div className="platform-head">
+      <div><p className="editorial-kicker">A plataforma</p><h2>Um centro para<br />toda conversa.</h2></div>
+      <p className="platform-note">Quatro canais, uma única conversa. A IA responde e a sua equipe assume quando precisa.</p>
+    </div>
+    <div className="platform-grid">
+      <ol className="platform-list">
+        {features.map(([label], index) => <li key={label}>
+          <button type="button" aria-pressed={active === index} aria-controls="signal-detail"
+            onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(index); }}
+            onPointerLeave={() => setHovered(null)}
+            onFocus={() => setHovered(index)}
+            onBlur={() => setHovered(null)}
+            onClick={() => { setHovered(null); setSelected(index); }}>
+            <span className="idx">0{index + 1}</span><span>{label}</span><i aria-hidden="true" />
+          </button>
+        </li>)}
+      </ol>
+      <div className="platform-stage">
+        <SignalField interactive active={active} className="platform-field" />
+        <span className="stage-corner stage-tl" aria-hidden="true" />
+        <span className="stage-corner stage-br" aria-hidden="true" />
+        <span className="stage-label stage-label-tl">Receptor ativo</span>
+        <span className="stage-label stage-label-br">Sinal 0{active + 1} / 04</span>
+      </div>
+      <div className="platform-detail" id="signal-detail" aria-live="polite">
+        <motion.div key={active}
+          initial={reduced ? false : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, ease: 'easeOut' }}>
+          <span className="detail-tag">{tag} · 0{active + 1}</span>
+          <strong>{name}</strong>
+          <p>{copy}</p>
+        </motion.div>
+      </div>
     </div>
   </section>;
 }

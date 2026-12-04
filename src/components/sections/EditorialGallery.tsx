@@ -1,4 +1,4 @@
-import { RevealText } from '../motion/RevealText';
+import { ParallaxLayer } from '../motion/ParallaxLayer';
 
 const images = [
   ['/editorial-forest.webp', 'Troncos de sequoias entre a névoa', 'Conversas em um só lugar'],
@@ -8,11 +8,17 @@ const images = [
 ];
 
 export function EditorialGallery() {
-  return <section id="galeria" className="editorial-gallery">
-    <RevealText><p className="editorial-kicker">Perspectivas</p><h2>O que une<br />cada conversa.</h2></RevealText>
-    <div className="editorial-grid">{images.map(([src,alt,caption], index) => <figure key={src}>
-      <div className="overflow-hidden"><img src={src} alt={alt} width={1400} height={933} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 hover:scale-105" /></div>
-      <figcaption><span>0{index + 1} / 04</span>{caption}</figcaption>
+  return <section id="galeria" className="stills">
+    <header>
+      <div><p className="editorial-kicker">Perspectivas</p><h2>O que une<br />cada conversa.</h2></div>
+      <p className="stills-note">Quatro stills · Mata Atlântica</p>
+    </header>
+    <div className="stills-grid">{images.map(([src, alt, caption], index) => <figure key={src} className={`still still-${index + 1}`}>
+      <div className="still-media">
+        <ParallaxLayer><img src={src} alt={alt} width={1400} height={933} loading="lazy" decoding="async" /></ParallaxLayer>
+        <span className="still-num" aria-hidden="true">0{index + 1}</span>
+      </div>
+      <figcaption><span>Still 0{index + 1}</span><p>{caption}</p></figcaption>
     </figure>)}</div>
   </section>;
 }
