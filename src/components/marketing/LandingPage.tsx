@@ -1,11 +1,18 @@
 ﻿import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowRight, ArrowUp, Bot, Check, ChevronDown, LoaderCircle, Menu, MessageSquare, Palette, Send, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, Check, ChevronDown, Globe2, LoaderCircle, Menu, MessageSquare, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { Modal } from '../layout/Modal';
-import { useLandingScroll } from './useLandingScroll';
-import { useLandingReveal } from './useLandingReveal';
 import { LandingDemo } from './LandingDemo';
+import { SmoothScroll } from '../motion/SmoothScroll';
+import { MagneticButton } from '../motion/MagneticButton';
+import { RevealText } from '../motion/RevealText';
+import { ParallaxLayer } from '../motion/ParallaxLayer';
+import { InteractiveShowcase } from '../sections/InteractiveShowcase';
+import { MatrixStory } from './MatrixStory';
 import { aiCreditPackageCodes, aiCreditPackages, type AICreditPackageCode } from '../../../shared/aiCreditPackages';
 import './landing.css';
+import '@fontsource/cormorant-garamond/latin-400.css';
+import '../../editorial.css';
+import './matrix.css';
 
 type Plan = {
   id:string; slug:string; name:string; monthlyPriceCents:number; setupFeeCents?:number|null; monthlyAICredits:number;
@@ -39,12 +46,10 @@ const planBenefits:Record<PlanSlug,string[]> = {
 };
 const currency = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
 const features = [
-  ['Chat Web Incorporável','Instale em uma linha e atenda no seu site.',MessageSquare],
-  ['IA com conhecimento da empresa','Catálogo, documentos e transbordo humano.',Bot],
-  ['Central humana multi-setor','Filas, notas internas e histórico completo.',Users],
-  ['WhatsApp Oficial','Centralize o WhatsApp Meta no painel.',Send],
-  ['White-Label e domínio próprio','Sua logo, cores e endereço exclusivo.',Palette],
-  ['Gestão e auditoria','Indicadores, pedidos e privacidade.',ShieldCheck],
+  ['Motor Multi-Tenant','Cada empresa opera em um ambiente isolado, com base de conhecimento, equipe e créditos próprios.'],
+  ['White-Label Real','Sua marca no domínio, na tela de acesso e no widget de atendimento.'],
+  ['IA com Fallback Humano','A IA consulta a base da empresa e encaminha casos para a equipe com o histórico da conversa.'],
+  ['Integrações & API','Conecte WhatsApp Cloud API e outros sistemas com API e webhooks por empresa.'],
 ] as const;
 const faqs = [
   ['Preciso trocar meu site?','Não. O widget é instalado com uma única linha de código.'],
@@ -53,10 +58,9 @@ const faqs = [
   ['O WhatsApp é oficial?','Sim, pela plataforma oficial da Meta e credenciais da própria empresa.'],
 ];
 const navigation = [
-  ['#recursos', 'Recursos'],
-  ['#como-funciona', 'Como funciona'],
+  ['#recursos', 'Arquitetura'],
+  ['#white-label', 'White-Label'],
   ['#planos', 'Planos'],
-  ['#faq', 'FAQ'],
 ] as const;
 
 function isPlan(value:unknown): value is Plan {
@@ -79,8 +83,6 @@ export function LandingPage() {
   const [plans,setPlans] = useState<Plan[]>([]);
   const [plansLoading,setPlansLoading] = useState(true);
   const [plansError,setPlansError] = useState('');
-  const site = useRef<HTMLDivElement>(null);
-  const scrollToSection = useLandingScroll();
   const menuButton = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [modal,setModal] = useState(false);
@@ -91,7 +93,6 @@ export function LandingPage() {
   const [leadError,setLeadError] = useState('');
   const orderedPlans = planOrder.map(slug=>plans.find(plan=>plan.slug===slug)).filter(isMarketingPlan);
   const mockup = useRef<HTMLDivElement>(null);
-  useLandingReveal(site, mockup, menuOpen);
 
   function openLead(planSlug = '', packageCode:AICreditPackageCode|'' = '') {
     setSelectedPlanSlug(planSlug);
@@ -150,7 +151,8 @@ export function LandingPage() {
     setLeadError('');
   }
 
-  return <div className="cd-site" ref={site} id="inicio" tabIndex={-1} onClick={scrollToSection}>
+  return <div className="cd-site circle-editorial cd-matrix" id="inicio" tabIndex={-1}>
+    <SmoothScroll />
     <header className="cd-site-header" onKeyDown={event => {
       if (event.key === 'Escape' && menuOpen) {
         setMenuOpen(false);
@@ -172,41 +174,39 @@ export function LandingPage() {
           </nav>
           <div className="cd-site-actions">
             <a className="cd-button cd-button-quiet" href="/login">Entrar</a>
-            <button className="cd-button" type="button" onClick={() => {setMenuOpen(false);openLead();}}>Solicitar demonstração</button>
+            <MagneticButton onClick={() => {setMenuOpen(false);openLead();}}>Solicitar Implantação</MagneticButton>
           </div>
         </div>
       </div>
-      <div className="cd-reading-progress" aria-hidden="true" />
     </header>
     <main>
-    <section className="cd-site-hero">
+    <section className="cd-site-hero matrix-hero">
+      <div className="matrix-hero-texture" aria-hidden="true"><ParallaxLayer><div className="matrix-blueprint" /></ParallaxLayer></div>
       <div className="cd-site-hero-copy">
-        <p className="cd-site-kicker">Atendimento omnichannel com inteligência</p>
-        <h1><span className="cd-hero-line"><span>Atenda com IA.</span></span>{' '}<span className="cd-hero-line cd-hero-line-accent"><span>Conquiste com pessoas.</span></span></h1>
-        <p>A Circle Atendimento reúne chat, WhatsApp, equipe humana e conhecimento da sua empresa em uma central simples de operar.</p>
+        <RevealText><p className="cd-site-kicker">Plataforma matriz · IA + Central Humana + White-Label</p>
+        <h1>Atendimento em escala.<br/><em>Com a sua marca.</em></h1>
+        <p>Unifique chat, WhatsApp e equipes humanas. Cada empresa opera em seu próprio ambiente, com dados isolados, conhecimento e créditos de IA próprios.</p></RevealText>
         <div className="cd-site-hero-actions">
-          <button className="cd-button" type="button" onClick={()=>openLead()}>Começar agora <ArrowRight size={17} aria-hidden="true" /></button>
-          <a className="cd-button cd-button-quiet" href="#demonstracao">Ver demonstração <ArrowRight size={17} aria-hidden="true" /></a>
+          <button className="cd-button" type="button" onClick={()=>openLead()}>Solicitar Implantação</button>
+          <a className="cd-button cd-button-quiet" href="#como-funciona">Explorar a operação</a>
         </div>
         <div className="cd-trust"><ShieldCheck size={16}/> Dados isolados por empresa · White-Label</div>
       </div>
-      <LandingDemo mockup={mockup} />
+      <a className="editorial-scroll matrix-scroll" href="#como-funciona">Conheça a operação</a>
     </section>
-    <section className="cd-site-strip"><div data-reveal><strong data-reveal-detail>Menos espera.</strong><span>Respostas mais rápidas.</span></div><div data-reveal><strong data-reveal-detail>24/7 com IA.</strong><span>Humano quando importa.</span></div><div data-reveal><strong data-reveal-detail>Uma operação.</strong><span>Todos os setores conectados.</span></div></section>
-    <section id="recursos" className="cd-site-section" tabIndex={-1}>
-      <div className="cd-section-heading" data-reveal><p className="cd-site-kicker">Tudo em um só lugar</p><h2>Uma plataforma que acompanha<br/>o ritmo da sua empresa.</h2></div>
-      <div className="cd-feature-grid-light">
-        <div className="cd-feature-connections" aria-hidden="true"><span/><span/><span/><span/><span/></div>
-        {features.map(([title,description,Icon]) => <article key={title}>
-          <span className="cd-feature-icon"><Icon size={20} aria-hidden="true" /></span>
-          <h3>{title}</h3>
-          <p>{description}</p>
-        </article>)}
+    <MatrixStory />
+    <div id="recursos"><InteractiveShowcase items={features} /></div>
+    <section id="white-label" className="cd-site-section matrix-white-label" tabIndex={-1}>
+      <div>
+        <RevealText><p className="cd-site-kicker">White-Label</p><h2>Seu ambiente.<br/>Sua identidade.</h2></RevealText>
+        <p>Ofereça atendimento com sua própria marca. Cada empresa recebe acesso dedicado, equipe própria e a possibilidade de usar um domínio próprio conforme o plano.</p>
+        <div className="matrix-identity"><span><Globe2 size={16} /> atendimento.suaempresa.com.br</span><span><MessageSquare size={16} /> Widget com logo e cores da empresa</span></div>
       </div>
-    </section>
-    <section id="como-funciona" className="cd-site-section cd-how" tabIndex={-1}>
-      <div className="cd-section-heading" data-reveal><p className="cd-site-kicker">Como funciona</p><h2>Do primeiro acesso ao atendimento<br/>em poucos passos.</h2></div>
-      <div className="cd-steps"><div data-reveal><b data-reveal-detail>01</b><h3>Crie sua empresa</h3><p>Personalize logo, cores, setores e equipe.</p></div><div data-reveal><b data-reveal-detail>02</b><h3>Conecte seu conhecimento</h3><p>Adicione documentos, produtos e canais.</p></div><div data-reveal><b data-reveal-detail>03</b><h3>Atenda e cresça</h3><p>IA e equipe trabalham juntas.</p></div></div>
+      <div className="matrix-preview">
+        <p className="cd-site-kicker">Prévia interativa do ambiente</p>
+        <div className="matrix-tenant-bar"><strong>Empresa Exemplo</strong><span>Login exclusivo da equipe</span></div>
+        <LandingDemo mockup={mockup} />
+      </div>
     </section>
     <section id="planos" className="cd-site-section" tabIndex={-1}>
       <div className="cd-section-heading" data-reveal><p className="cd-site-kicker">Planos para cada momento</p><h2>Comece do seu jeito.</h2></div>
@@ -255,6 +255,7 @@ export function LandingPage() {
     </section>
     </main>
     <footer className="cd-site-footer">
+      <div className="matrix-footer-cta text-center"><h2>Vamos implantar sua operação?</h2><MagneticButton onClick={() => openLead()}>Solicitar Implantação</MagneticButton></div>
       <div className="cd-footer-inner">
         <div className="cd-footer-brand" data-reveal>
           <a className="cd-site-logo" href="#inicio"><img src="/studios-circle.svg" alt="" width={36} height={36} /><span>Circle Atendimento<small>by Studios Circle</small></span></a>
@@ -267,11 +268,12 @@ export function LandingPage() {
           <a href="#inicio">Voltar ao topo <ArrowUp size={15} aria-hidden="true" /></a>
         </div>
       </div>
+      <div className="matrix-wordmark" aria-hidden="true">CIRCLE ATENDIMENTO</div>
     </footer>
-    {modal&&<Modal className="cd-lead-dialog" label="Solicite uma demonstração" onClose={closeModal}><form className="cd-lead-form" onSubmit={submit} aria-busy={busy}>
+    {modal&&<Modal className="cd-lead-dialog" label="Solicitar implantação" onClose={closeModal}><form className="cd-lead-form" data-lenis-prevent onSubmit={submit} aria-busy={busy}>
       <button type="button" className="cd-close" onClick={closeModal} aria-label="Fechar"><X size={20} aria-hidden="true" /></button>
       {sent ? <div className="cd-lead-success" data-reveal role="status" aria-live="polite"><Sparkles size={30} aria-hidden="true"/><h2>Recebemos seu interesse!</h2><p>Nosso time entrará em contato.</p><button className="cd-button" type="button" onClick={closeModal}>Fechar</button></div> :
-        <><p className="cd-site-kicker">Fale com nosso time</p><h2>Solicite uma demonstração</h2>
+        <><p className="cd-site-kicker">Fale com nosso time</p><h2>Solicitar implantação</h2>
           {leadError&&<p role="alert">{leadError}</p>}
           <input name="name" aria-label="Seu nome" placeholder="Seu nome" required maxLength={160}/>
           <input name="company" aria-label="Nome da empresa" placeholder="Nome da empresa" required maxLength={160}/>
