@@ -6,7 +6,7 @@ import { SmoothScroll } from '../motion/SmoothScroll';
 import { MagneticButton } from '../motion/MagneticButton';
 import { RevealText } from '../motion/RevealText';
 import { ParallaxLayer } from '../motion/ParallaxLayer';
-import { InteractiveShowcase } from '../sections/InteractiveShowcase';
+import { MatrixArchitecture } from './MatrixArchitecture';
 import { MatrixStory } from './MatrixStory';
 import { aiCreditPackageCodes, aiCreditPackages, type AICreditPackageCode } from '../../../shared/aiCreditPackages';
 import './landing.css';
@@ -45,12 +45,6 @@ const planBenefits:Record<PlanSlug,string[]> = {
   ],
 };
 const currency = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
-const features = [
-  ['Motor Multi-Tenant','Cada empresa opera em um ambiente isolado, com base de conhecimento, equipe e créditos próprios.'],
-  ['White-Label Real','Sua marca no domínio, na tela de acesso e no widget de atendimento.'],
-  ['IA com Fallback Humano','A IA consulta a base da empresa e encaminha casos para a equipe com o histórico da conversa.'],
-  ['Integrações & API','Conecte WhatsApp Cloud API e outros sistemas com API e webhooks por empresa.'],
-] as const;
 const faqs = [
   ['Preciso trocar meu site?','Não. O widget é instalado com uma única linha de código.'],
   ['Posso usar meu próprio domínio?','Sim. Cada empresa pode usar subdomínio ou domínio próprio conforme o plano.'],
@@ -195,7 +189,7 @@ export function LandingPage() {
       <a className="editorial-scroll matrix-scroll" href="#como-funciona">Conheça a operação</a>
     </section>
     <MatrixStory />
-    <div id="recursos"><InteractiveShowcase items={features} /></div>
+    <MatrixArchitecture />
     <section id="white-label" className="cd-site-section matrix-white-label" tabIndex={-1}>
       <div>
         <RevealText><p className="cd-site-kicker">White-Label</p><h2>Seu ambiente.<br/>Sua identidade.</h2></RevealText>
