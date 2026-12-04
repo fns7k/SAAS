@@ -12,6 +12,7 @@ const App = lazy(() => import('./App'));
 const WidgetSimulator = lazy(() => import('./components/widget/WidgetSimulator').then(module => ({ default: module.WidgetSimulator })));
 const WorkspaceLogin = lazy(() => import('./components/layout/LoginView').then(module => ({ default: module.WorkspaceLogin })));
 const LandingPage = lazy(() => import('./components/marketing/LandingPage').then(module => ({ default: module.LandingPage })));
+const EditorialApp = lazy(() => import('./EditorialApp'));
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
   state: { error: string | null } = { error: null };
@@ -77,7 +78,7 @@ const tenantWorkspace = <TenantBrand embedded={embedded}>
   {embedded ? <WidgetSimulator embedded /> : <App />}
 </TenantBrand>;
 createRoot(rootElement).render(<AppErrorBoundary><Suspense fallback={<StartupScreen message="Carregando página…" />}>
-  {marketing ? <LandingPage /> : workspaceLogin
+  {location.pathname.replace(/\/$/, '') === '/experiencia' ? <EditorialApp /> : marketing ? <LandingPage /> : workspaceLogin
     ? <WorkspaceLogin companyCode={workspaceLogin[1]} localWorkspace={tenantWorkspace} />
     : tenantWorkspace}
 </Suspense></AppErrorBoundary>);
