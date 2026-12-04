@@ -5,7 +5,7 @@ type ArchitectureMapProps = {
 const tenantRows = [
   { name: 'Empresa A', initial: 'A', tenant: 'tenant_01', tint: '#2458df' },
   { name: 'Empresa B', initial: 'B', tenant: 'tenant_02', tint: '#0284c7' },
-  { name: 'Vitazza', initial: 'V', tenant: 'tenant_03', tint: '#5b7190' },
+  { name: 'Empresa C', initial: 'C', tenant: 'tenant_03', tint: '#5b7190' },
 ] as const;
 
 export function ArchitectureMap({ activeIndex }: ArchitectureMapProps) {

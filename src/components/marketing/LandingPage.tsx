@@ -568,9 +568,9 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
                 </h2>
               </RevealText>
               <p className="mt-4 text-[15px] leading-relaxed text-[#475E7A]">
-                Quem entra pelo seu endereço vê a sua empresa — não a nossa. É o mesmo modelo
-                white-label que roda operações como a Vitazza: logo, cores, saudação e domínio
-                próprios, com a tecnologia nos bastidores.
+                Quem entra pelo seu endereço encontra a identidade da sua empresa. O modelo
+                white-label permite personalizar o logo, as cores e a saudação, além de usar
+                um domínio próprio.
               </p>
 
               <div className="matrix-identity mt-6">
