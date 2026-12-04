@@ -1,0 +1,29 @@
+{
+  "chat.tools.compressOutput.enabled": true,
+  "chat.tools.terminal.outputDeltas": true,
+  "chat.agent.maxRequests": 10,
+  "files.watcherExclude": {
+    "**/node_modules/**": true,
+    "**/dist/**": true,
+    "**/.vercel/**": true,
+    "**/data/**": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "**/.vercel": true,
+    "**/data": true,
+    "**/docs": true,
+    "**/package-lock.json": true,
+    "**/*.log": true
+  },
+  "github.copilot.enable": {
+    "*": true,
+    "json": false,
+    "jsonc": false,
+    "markdown": false,
+    "yaml": false,
+    "svg": false,
+    "log": false
+  }
+}

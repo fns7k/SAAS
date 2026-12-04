@@ -3,7 +3,7 @@ import { Bot, MessageSquare, Send, Users } from 'lucide-react';
 
 const examples = [
   {
-    id: 'chat', label: 'Chat no site', Icon: MessageSquare, status: 'IA com base de conhecimento',
+    id: 'chat', label: 'Chat no site', Icon: MessageSquare, status: 'Resposta automática',
     question: 'Como acompanho meu pedido?',
     answer: 'Você pode acompanhar pela área de pedidos. Posso explicar onde encontrar o status.',
   },
@@ -13,7 +13,7 @@ const examples = [
     answer: 'Sim, sua mensagem chega à mesma central de atendimento.',
   },
   {
-    id: 'equipe', label: 'Equipe', Icon: Users, status: 'Transferência para o suporte',
+    id: 'equipe', label: 'Equipe', Icon: Users, status: 'Uma pessoa assumiu a conversa',
     question: 'Prefiro falar com uma pessoa.',
     answer: 'O suporte recebeu a conversa com o histórico e pode continuar por aqui.',
   },
@@ -21,7 +21,15 @@ const examples = [
 
 type ExampleId = (typeof examples)[number]['id'];
 
-export function LandingDemo({ mockup }: { mockup: RefObject<HTMLDivElement | null> }) {
+export function LandingDemo({
+  mockup,
+  tenantName = 'Central Humana',
+  accentColor = '#1D4ED8',
+}: {
+  mockup: RefObject<HTMLDivElement | null>;
+  tenantName?: string;
+  accentColor?: string;
+}) {
   const [selected, setSelected] = useState<ExampleId>();
   const example = examples.find(item => item.id === selected) ?? examples[0];
   const ResponseIcon = example.id === 'equipe' ? Users : Bot;
@@ -31,7 +39,10 @@ export function LandingDemo({ mockup }: { mockup: RefObject<HTMLDivElement | nul
     <div className="cd-scene-tilt">
       <div className="cd-mockup" ref={mockup}>
         <div className="cd-mockup-top">
-          <i/><i/><i/><b>Central Humana</b><span className="cd-demo-label">Prévia interativa</span>
+          <i/><i/><i/>
+          <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: accentColor }} aria-hidden="true" />
+          <b>{tenantName}</b>
+          <span className="cd-demo-label">Prévia interativa</span>
         </div>
         <div className="cd-demo-options" role="group" aria-label="Escolher cenário da demonstração">
           {examples.map(({id,label,Icon}) => <button key={id} type="button"
@@ -41,9 +52,9 @@ export function LandingDemo({ mockup }: { mockup: RefObject<HTMLDivElement | nul
         </div>
         <div className="cd-demo-panel" aria-live="polite" aria-atomic="true">
           <div key={example.id} className={selected ? 'cd-demo-transition' : undefined}>
-            <div className="cd-demo-status"><span aria-hidden="true"/>{example.status}</div>
+            <div className="cd-demo-status"><span style={{ backgroundColor: accentColor }} aria-hidden="true"/>{example.status}</div>
             <div className="cd-demo-question">{example.question}</div>
-            <div className="cd-chat-card"><ResponseIcon size={17} aria-hidden="true"/><span>{example.answer}</span></div>
+            <div className="cd-chat-card"><ResponseIcon size={17} style={{ color: accentColor }} aria-hidden="true"/><span>{example.answer}</span></div>
           </div>
         </div>
       </div>
