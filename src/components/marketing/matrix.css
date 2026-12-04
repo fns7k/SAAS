@@ -12,7 +12,8 @@
   overflow-x: clip;
 }
 body:has(.cd-matrix) { overflow-x: hidden; }
-:root:has(.cd-matrix) { scroll-behavior: auto; }
+:root:has(.cd-matrix) { scroll-behavior: auto; scrollbar-width: none; }
+:root:has(.cd-matrix)::-webkit-scrollbar { display: none; }
 .cd-matrix .cd-site-header { background: #fffffff2; border-color: var(--cd-line); backdrop-filter: blur(14px); }
 .cd-matrix :is(.cd-menu-toggle,.cd-mockup,.cd-plans article,.cd-lead-dialog,#creditos-extras,.cd-plan-extras) { background: var(--moss); border-color: var(--cd-line); box-shadow: none; }
 .cd-matrix :is(.cd-navigation nav a:hover,.cd-faq-item summary:hover,.cd-close:hover,.cd-demo-options) { background: #edf3fd; }
@@ -66,7 +67,14 @@ body:has(.cd-matrix) { overflow-x: hidden; }
 .cd-matrix .cd-site-footer { background: #f5f8fd; color: var(--cd-ink); }
 .matrix-footer-cta { padding: 4rem 1rem; border-bottom: 1px solid var(--cd-line); }
 .matrix-footer-cta h2 { margin-bottom: 1.2rem; font-size: clamp(3rem, 7vw, 7rem); }
-.matrix-wordmark { color: #2055ce; font: 400 10.75vw/.8 'Cormorant Garamond', Georgia, serif; text-align: center; white-space: nowrap; letter-spacing: -.052em; padding-bottom: .12em; }
+.matrix-wordmark {
+  color: #2055ce;
+  font: 400 min(9.3vw, 12rem)/1.03 'Cormorant Garamond', Georgia, serif;
+  text-align: center;
+  white-space: nowrap;
+  letter-spacing: -.052em;
+  padding: .15em clamp(12px, 2vw, 36px) .22em;
+}
 .cd-matrix::after { opacity: .05; }
 .cd-matrix .cd-site-footer :is(p,small,a,button):not(.circle-editorial-button) { color: var(--cd-muted); }
 .cd-matrix .cd-site-footer :is(a,button):hover:not(.circle-editorial-button) { color: var(--cd-blue); }
@@ -102,7 +110,12 @@ body:has(.cd-matrix) { overflow-x: hidden; }
 @media (max-width: 900px) { .cd-matrix .cd-navigation { background: var(--moss); } }
 @media (max-width: 700px) {
   .matrix-story-grid,.matrix-white-label { grid-template-columns: minmax(0,1fr); }
-  .matrix-story-visual { position: relative; top: auto; min-height: 12rem; }
+  .matrix-story-visual { display: none; }
+  .matrix-story-grid { gap: 0; }
+  .matrix-story li { min-height: 0; padding: 1.15rem 0; }
+  .matrix-story li:last-child { padding-bottom: 0; }
+  .matrix-story h3 { font-size: clamp(1.24rem, 5vw, 1.65rem); }
+  .matrix-wordmark { font-size: 9vw; padding-block: .35em; }
   .cd-matrix .matrix-hero { min-height: auto; padding-block: clamp(2.8rem, 9svh, 5rem) 4.8rem; }
   .matrix-hero .cd-site-hero-actions { width: min(100%, 23rem); margin-inline: auto; grid-template-columns: minmax(0,1fr); }
   .matrix-hero .cd-site-hero-actions .cd-button { min-height: 48px; }
