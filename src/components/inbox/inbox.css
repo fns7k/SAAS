@@ -831,7 +831,10 @@
 
 .vit-inbox-note time { margin-top: 4px; }
 
-@container vit-inbox (max-width: 850px) {
+/* Only switch to the single-pane mobile navigator on genuinely narrow
+   containers.  At 1366px/desktop with a sidebar (and browser zoom), the
+   inbox still has enough room for its queue, conversation and case panes. */
+@container vit-inbox (max-width: 700px) {
   .vit-inbox-mobile {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -878,7 +881,7 @@
   .vit-inbox-flat-heading { min-height: 51px; padding: 8px 11px; }
   .vit-inbox-empty--hero { gap: 10px; }
   .vit-inbox-empty-art { scale: .85; }
-  @container vit-inbox (max-width: 850px) {
+  @container vit-inbox (max-width: 700px) {
     .vit-inbox-grid { min-height: 300px; height: calc(100dvh - 244px); }
   }
 }
