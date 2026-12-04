@@ -38,7 +38,8 @@ export function useLandingScroll() {
       top: end,
       duration: gsap.utils.clamp(0.45, 0.95, 0.36 + distance * 0.00022),
       ease: 'power2.inOut',
-      onUpdate: () => window.scrollTo({ top: position.top, behavior: 'instant' }),
+      // The numeric overload works in older Chromium, Safari and embedded webviews.
+      onUpdate: () => window.scrollTo(0, position.top),
       onComplete: () => {
         listeners.abort();
         cancelScroll.current = undefined;
@@ -48,6 +49,11 @@ export function useLandingScroll() {
     const cancel = () => {
       animation.kill();
       listeners.abort();
+      if (typeof motion.removeEventListener === 'function') {
+        motion.removeEventListener('change', cancel);
+      } else {
+        motion.removeListener(cancel);
+      }
       cancelScroll.current = undefined;
     };
 
@@ -59,6 +65,10 @@ export function useLandingScroll() {
     window.addEventListener('keydown', event => {
       if (scrollKeys.has(event.key)) cancel();
     }, options);
-    motion.addEventListener('change', cancel, options);
+    if (typeof motion.addEventListener === 'function') {
+      motion.addEventListener('change', cancel, options);
+    } else {
+      motion.addListener(cancel);
+    }
   };
 }

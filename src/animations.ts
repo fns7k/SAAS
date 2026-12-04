@@ -97,9 +97,15 @@ export function useViewportEntrance(
 ) {
   useLayoutEffect(() => {
     const root = ref.current;
-    if (!root || !('IntersectionObserver' in window)) return;
+    if (!root) return;
     const media = gsap.matchMedia();
     media.add(motionPreference, () => {
+      if (!('IntersectionObserver' in window)) {
+        const targets = selector ? Array.from(root.querySelectorAll(selector)) : [root];
+        if (root.matches(selector)) targets.unshift(root);
+        if (targets.length) enterViewport(targets);
+        return;
+      }
       const observed = new WeakSet<Element>();
       const playing = new Set<gsap.core.Animation>();
       const observer = new IntersectionObserver(entries => {
