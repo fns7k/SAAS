@@ -14,6 +14,34 @@ const WidgetSimulator = lazy(() => import('./components/widget/WidgetSimulator')
 const WorkspaceLogin = lazy(() => import('./components/layout/LoginView').then(module => ({ default: module.WorkspaceLogin })));
 const LandingPage = lazy(() => import('./components/marketing/LandingPage').then(module => ({ default: module.LandingPage })));
 const EditorialApp = lazy(() => import('./EditorialApp'));
+const marketingHost = isHostedPlatform(location.hostname);
+const marketing = location.pathname === '/site' || (marketingHost && location.pathname === '/');
+const retryParameter = '_circle_retry';
+let retryingLanding = false;
+
+function recoverLandingChunk(failure: unknown) {
+  if (retryingLanding) return true;
+  if (!marketing || navigator.onLine === false) return false;
+  const message = failure instanceof Error ? failure.message : String(failure);
+  if (!/failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module|unable to preload css/i.test(message)) return false;
+  const url = new URL(location.href);
+  if (url.searchParams.has(retryParameter)) return false;
+  retryingLanding = true;
+  url.searchParams.set(retryParameter, String(Date.now()));
+  location.replace(url.href);
+  return true;
+}
+
+function clearLandingRetry() {
+  const url = new URL(location.href);
+  if (!url.searchParams.has(retryParameter)) return;
+  url.searchParams.delete(retryParameter);
+  history.replaceState(history.state, '', url);
+}
+
+window.addEventListener('vite:preloadError', event => {
+  if (recoverLandingChunk((event as Event & { payload?: unknown }).payload)) event.preventDefault();
+});
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
   state: { error: string | null } = { error: null };
@@ -23,6 +51,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: strin
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
+    if (recoverLandingChunk(error)) return;
     console.error('Falha ao renderizar o Circle Atendimento', error, info.componentStack);
   }
 
@@ -66,6 +95,10 @@ window.addEventListener('error', event => {
 });
 window.addEventListener('unhandledrejection', event => {
   const reason = event.reason;
+  if (recoverLandingChunk(reason)) {
+    event.preventDefault();
+    return;
+  }
   const message = reason instanceof Error ? reason.message : String(reason);
   console.error('Falha assíncrona não tratada no Circle Atendimento', reason);
   showStartupError(message);
@@ -73,8 +106,6 @@ window.addEventListener('unhandledrejection', event => {
 
 const embedded = location.pathname === '/widget';
 const workspaceLogin = /^\/login(?:\/([^/]+))?\/?$/.exec(location.pathname);
-const marketingHost = isHostedPlatform(location.hostname);
-const marketing = location.pathname === '/site' || (marketingHost && location.pathname === '/');
 if (!embedded && !marketing && location.pathname.replace(/\/$/, '') !== '/experiencia'
     && (!workspaceLogin || workspaceLogin[1] === 'vitazza')) {
   void loadApp().catch(() => {});
@@ -83,7 +114,7 @@ const tenantWorkspace = <TenantBrand embedded={embedded}>
   {embedded ? <WidgetSimulator embedded /> : <App />}
 </TenantBrand>;
 createRoot(rootElement).render(<AppErrorBoundary><Suspense fallback={<StartupScreen message="Carregando página…" />}>
-  {location.pathname.replace(/\/$/, '') === '/experiencia' ? <EditorialApp /> : marketing ? <LandingPage /> : workspaceLogin
+  {location.pathname.replace(/\/$/, '') === '/experiencia' ? <EditorialApp /> : marketing ? <LandingPage onReady={clearLandingRetry} /> : workspaceLogin
     ? <WorkspaceLogin companyCode={workspaceLogin[1]} localWorkspace={tenantWorkspace} />
     : tenantWorkspace}
 </Suspense></AppErrorBoundary>);

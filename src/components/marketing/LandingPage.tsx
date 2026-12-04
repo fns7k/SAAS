@@ -74,7 +74,8 @@ function isMarketingPlan(plan:Plan|undefined):plan is MarketingPlan {
   return Boolean(plan && planOrder.some(slug=>slug===plan.slug));
 }
 
-export function LandingPage() {
+export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
+  useEffect(() => { onReady?.(); }, [onReady]);
   const [plans,setPlans] = useState<Plan[]>([]);
   const [plansLoading,setPlansLoading] = useState(true);
   const [plansError,setPlansError] = useState('');
@@ -147,7 +148,7 @@ export function LandingPage() {
   }
 
   return <div className="cd-site circle-editorial cd-matrix" id="inicio" tabIndex={-1}>
-    <SmoothScroll />
+    <SmoothScroll touchAnchors />
     <header className="cd-site-header" onKeyDown={event => {
       if (event.key === 'Escape' && menuOpen) {
         setMenuOpen(false);
@@ -159,6 +160,7 @@ export function LandingPage() {
           <img src="/studios-circle.svg" alt="" width={36} height={36} />
           <span>Circle Atendimento<small>by Studios Circle</small></span>
         </a>
+        <a className="matrix-mobile-login" href="/login">Entrar</a>
         <button type="button" className="cd-menu-toggle" ref={menuButton} aria-controls="cd-navigation" aria-expanded={menuOpen}
           aria-label={menuOpen ? 'Fechar navegação' : 'Abrir navegação'} onClick={() => setMenuOpen(open => !open)}>
           {menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
@@ -187,6 +189,7 @@ export function LandingPage() {
         </div>
         <div className="cd-trust"><ShieldCheck size={16}/> Dados isolados por empresa · White-Label</div>
       </div>
+      <div className="matrix-mobile-hero-visual" aria-hidden="true"><i /><i /><i /><i /></div>
       <a className="editorial-scroll matrix-scroll" href="#como-funciona">Conheça a operação</a>
     </section>
     <MatrixStory />

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowDown, Blocks, Bot, Building2, Check, Code2, Globe2, Headphones, MessageSquare } from 'lucide-react';
 import { RevealText } from '../motion/RevealText';
+import { MobileArchitectureStage } from './MobileArchitectureStage';
 
 const views = [
   { title: 'Ambientes por empresa', icon: Blocks, description: 'Cada empresa trabalha com sua própria equipe, base de conhecimento e franquia de IA.',
@@ -19,6 +20,7 @@ export function MatrixArchitecture() {
 
   return <section id="recursos" className="cd-site-section matrix-architecture" tabIndex={-1}>
     <RevealText><p className="cd-site-kicker">Arquitetura</p><h2>Por dentro da plataforma.</h2></RevealText>
+    <MobileArchitectureStage />
     <div className="matrix-architecture-grid">
       <div className="matrix-architecture-options" role="group" aria-label="Áreas da plataforma">
         {views.map(({ title, icon: Icon }, index) => <button key={title} type="button"

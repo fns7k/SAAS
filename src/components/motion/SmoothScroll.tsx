@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import type Lenis from 'lenis';
 
-export function SmoothScroll() {
+export function SmoothScroll({ touchAnchors = false }: { touchAnchors?: boolean }) {
   useEffect(() => {
-    const preference = matchMedia('(min-width: 701px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+    const preference = matchMedia(touchAnchors ? '(prefers-reduced-motion: no-preference)' :
+      '(min-width: 701px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
     let lenis: Lenis | undefined;
     let revision = 0;
     const sync = () => {
@@ -12,7 +13,10 @@ export function SmoothScroll() {
       lenis = undefined;
       if (!preference.matches) return;
       void Promise.all([import('lenis'), import('lenis/dist/lenis.css')]).then(([{default: Lenis}]) => {
-        if (current === revision) lenis = new Lenis({ autoRaf: true, anchors: true });
+        if (current === revision) lenis = new Lenis({
+          autoRaf: true, anchors: true, syncTouch: false,
+          smoothWheel: !matchMedia('(pointer: coarse)').matches,
+        });
       }).catch(() => { /* Native scrolling remains available. */ });
     };
     sync();
@@ -24,6 +28,6 @@ export function SmoothScroll() {
       else preference.removeListener(sync);
       lenis?.destroy();
     };
-  }, []);
+  }, [touchAnchors]);
   return null;
 }
