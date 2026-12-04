@@ -237,8 +237,14 @@ async function handoffMessage(conversation: Conversation, handoff: Handoff, avai
     'SELECT 1 FROM departments WHERE name=$1 AND customer_visible',[conversation.department])) {
     handoff = { ...handoff, department:conversation.department };
   }
-  const hidden = await one('SELECT 1 FROM departments WHERE name=$1 AND NOT customer_visible', [handoff.department]);
-  if (hidden) {
+  const useSacQueue = handoff.reason === 'COMPLAINT_OR_DAMAGE' && await one(
+    'SELECT 1 FROM departments WHERE name=$1 AND (customer_visible OR $2::boolean)',
+    ['SAC', Boolean((await getPlan())?.internalDepartments)]);
+  if (useSacQueue) {
+    handoff = { ...handoff, department:'SAC' };
+  }
+  const destination = await one<{customer_visible:boolean}>('SELECT customer_visible FROM departments WHERE name=$1', [handoff.department]);
+  if (handoff.department !== 'Atendimento Geral' && !useSacQueue && !destination?.customer_visible) {
     const visible = await one<{name:string}>('SELECT name FROM departments WHERE customer_visible ORDER BY name LIMIT 1');
     handoff = { ...handoff, department: visible?.name ?? 'Atendimento Geral' };
   }
@@ -248,6 +254,21 @@ async function handoffMessage(conversation: Conversation, handoff: Handoff, avai
     catch { await audit('CHANNEL_DELIVERY_FAILED', 'CONVERSATION', undefined, conversation.id, { channel: 'WHATSAPP' }); return null; }
   }
   return await insertMessage(conversation.id, 'SYSTEM', 'Atendimento ' + (await getBranding()).name, content) ?? null;
+}
+
+export async function listTransferQueues() {
+  const includeInternal = Boolean((await getPlan())?.internalDepartments);
+  return rows<{name:string; assigneeIds:string[]}>(`SELECT queues.name,
+    ARRAY(SELECT u.id FROM users u WHERE u.is_active AND u.role<>'AUDITOR' AND (
+      u.role<>'AGENT' OR EXISTS (
+        SELECT 1 FROM tenant_user_departments ud JOIN departments d ON d.id=ud.department_id
+        WHERE ud.user_id=u.id AND d.name=queues.name
+      ) OR (NOT u.department_scoped AND u.department=queues.name AND NOT EXISTS (
+        SELECT 1 FROM tenant_user_departments ud WHERE ud.user_id=u.id
+      ))
+    )) AS "assigneeIds"
+    FROM (SELECT name FROM departments WHERE customer_visible OR $1::boolean
+      UNION SELECT 'Atendimento Geral') queues ORDER BY queues.name`, [includeInternal]);
 }
 
 export async function receiveCustomer(id: string, content: string, externalId?: string, deferAI = false) {

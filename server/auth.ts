@@ -36,7 +36,7 @@ export async function provisionAdmin() {
   }));
 }
 
-const cookieOptions = () => ({ httpOnly: true, sameSite: 'strict' as const, secure: process.env.COOKIE_SECURE === 'true', path: '/' });
+const cookieOptions = () => ({ httpOnly: true, sameSite: 'lax' as const, secure: process.env.COOKIE_SECURE === 'true', path: '/' });
 const sessionAge = 12 * 60 * 60 * 1000;
 
 export function cookieToken(req: Request, name: string) {

@@ -160,6 +160,7 @@ async function run() {
     await call('/conversations',401);
     await call('/auth/login',401,{ body: { email: process.env.ADMIN_EMAIL, password: 'inválida' } });
     const logged = await call<{ user: User }>('/auth/login',200,{ body: { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD } });
+    assert.match(logged.response.headers.get('set-cookie') ?? '', /SameSite=Lax/i);
     cookie = logged.response.headers.get('set-cookie')?.split(';')[0];
     assert.ok(cookie);
     const admin = (await call<User>('/auth/me',200,staff)).data;
@@ -457,6 +458,9 @@ async function run() {
     const privateThread = (await call<{ conversation: Conversation; internalNotes: { content: string }[] }>(staffCase,200,staff)).data;
     assert.equal(privateThread.conversation.assignedUserId,admin.id);
     assert.equal(privateThread.internalNotes[0].content,'Nota restrita à equipe');
+    const queues = (await call<Array<{name:string; assigneeIds:string[]}>>('/conversations/transfer-queues',200,staff)).data;
+    assert.ok(queues.find(queue => queue.name === 'SAC')?.assigneeIds.includes(agent.id));
+    assert.equal(queues.find(queue => queue.name === 'Atendimento Geral')?.assigneeIds.includes(agent.id),false);
     await call(staffCase + '/transfer',200,{ ...staff, body: { assignedUserId: agent.id, department: 'SAC' } });
     await call(staffCase + '/messages',409,{ ...staff, body: { content: 'Sem atribuição' } });
     await call(staffCase + '/return-to-bot',200,{ ...staff, cookieOverride: agentCookie, body: {} });
@@ -908,6 +912,14 @@ async function run() {
     assert.equal((await routed.json()).branding.name,'Oficina Azul');
     assert.equal((await fetch(vercelRoot+'/api/dispatch?__route=health')).status,200);
     assert.equal((await fetch(vercelRoot+'/api/dispatch')).status,404);
+    const complaint = (await call<{conversation:WidgetCase;token:string}>('/widget/conversations',201,{body:data})).data;
+    widgetToken = complaint.token;
+    const complaintMessage = await call<{handoffTriggered:boolean}>('/widget/conversations/'+complaint.conversation.id+'/messages',201,
+      {...publicWidget,body:{content:'O vidro do produto quebrou ao sair da geladeira.'}});
+    assert.equal(complaintMessage.data.handoffTriggered,true);
+    const complaintCase = await call<{conversation:Conversation}>('/conversations/'+complaint.conversation.id,200,
+      {...staff,cookieOverride:agentCookie});
+    assert.equal(complaintCase.data.conversation.department,'SAC');
     console.log('✓ Tenant independente por domínio, autenticação e RLS, marca do widget, limites e troca de plano');
     await call('/auth/logout',200,{ ...staff, body: {} });
     await call('/auth/me',401,staff);

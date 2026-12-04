@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRightLeft, BookOpen, ChevronRight, CircleCheck, Clock3, Inbox, Info, ListFilter, LockKeyhole, MessageCircle, MessagesSquare, PanelRight, Search, Send, Sparkles, StickyNote, UserRound } from 'lucide-react';
 import { api } from '../../api/client';
+import { TransferFields } from './TransferFields';
 import type { ChannelType, Conversation, ConversationStatus, Disposition, HandoffReasonType, User } from '../../types';
 import { useViewportEntrance } from '../../animations';
 import './inbox.css';
@@ -393,11 +394,7 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
                   const data = new FormData(event.currentTarget);
                   void run(() => api.transfer(c.id, String(data.get('department')), String(data.get('assignee') || '') || null));
                 }}>
-                  <label>Fila de destino<input className="vit-inbox-field" name="department" defaultValue={c.department} required maxLength={100} /></label>
-                  <label>Atribuir a<select className="vit-inbox-field" name="assignee" defaultValue={c.assignedUserId ?? ''}>
-                    <option value="">Fila sem responsável</option>{users.filter(user => user.role !== 'AUDITOR' && user.isActive).map(user =>
-                      <option key={user.id} value={user.id}>{user.name}</option>)}</select></label>
-                  <button className="vit-inbox-button" disabled={busy}>Transferir</button>
+                  <TransferFields conversation={c} users={users} busy={busy} />
                 </form>
               </details>}
             </> : <>

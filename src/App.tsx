@@ -50,11 +50,20 @@ export default function App() {
   const staffDirectoryAccess = Boolean(user && (inboxAccess || canAccessModule(user, 'handover')));
   useScrollReveal(shell, `${userId ?? ''}:${requestedView}`);
 
+  const [sessionCheck, setSessionCheck] = useState(0);
+  const [sessionError, setSessionError] = useState('');
+
   useEffect(() => {
-    api.me().then(setUser).catch(err => {
-      setUser(null);
-      if (!(err instanceof ApiError && err.status === 401)) setError(err.message);
+    let active = true;
+    api.me().then(profile => { if (active) setUser(profile); }).catch(err => {
+      if (!active) return;
+      if (err instanceof ApiError && err.status === 401) setUser(null);
+      else setSessionError('Não foi possível verificar sua sessão. Tente novamente.');
     });
+    return () => { active = false; };
+  }, [sessionCheck]);
+
+  useEffect(() => {
     api.getWidgetConfig().then(data => setPollMs(data.pollMs)).catch(() => {});
   }, []);
 
@@ -78,7 +87,6 @@ export default function App() {
         if (queue.status === 'fulfilled') setWaiting(queue.value?.length);
         else {
           setWaiting(undefined);
-          if (queue.reason instanceof ApiError && queue.reason.status === 401) setUser(null);
         }
         if (health.status === 'fulfilled') {
           const { aiStatus: status, aiModel } = health.value;
@@ -118,7 +126,12 @@ export default function App() {
     finally { setBusy(false); }
   }
 
-  if (user === undefined) return <StartupScreen message="Verificando sessão…" />;
+  if (user === undefined) return sessionError ?
+    <main className="vz-module-card m-6"><p role="alert">{sessionError}</p>
+      <button type="button" className="vz-primary-button mt-3" onClick={() => {
+        setSessionError(''); setSessionCheck(attempt => attempt + 1);
+      }}>Tentar novamente</button>
+    </main> : <StartupScreen message="Verificando sessão…" />;
   if (!user) return <LoginView onSubmit={login} busy={busy} error={error} />;
   if (master) return user.platformAdmin ? <Suspense fallback={<StartupScreen message="Carregando Painel Dev…" />}><MasterView onLogout={async () => { await api.logout(); setUser(null); }} /></Suspense>
     : <main className="vz-module-card m-6"><p role="alert">O Painel Dev é restrito à administração da plataforma.</p><a href="/" className="underline">Voltar ao atendimento</a></main>;

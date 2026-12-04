@@ -704,6 +704,10 @@ apiRouter.get('/conversations', route(async (req, res) => {
   const sensitive = await can(actor,'contacts.read_sensitive');
   res.json(scoped.map(item => redactConversation(item, sensitive)));
 }));
+apiRouter.get('/conversations/transfer-queues', route(async (req, res) => {
+  await conversationActor(req);
+  res.json(await conversations.listTransferQueues());
+}));
 apiRouter.get('/conversations/:id', route(async (req, res) => {
   const actor = await conversationActor(req);
   const id = req.params.id;

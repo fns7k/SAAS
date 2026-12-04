@@ -16,6 +16,7 @@ async function request<T>(endpoint: string, options?: {
   const url = '/api/v1' + endpoint;
   const tenantQuery = widgetTenant ? (url.includes('?') ? '&' : '?') + 'tenant=' + encodeURIComponent(widgetTenant) : '';
   const response = await fetch(url + tenantQuery, {
+    cache: endpoint === '/auth/me' ? 'no-store' : undefined,
     method: options?.method,
     headers: { ...(options?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(options?.token ? { 'X-Widget-Token': options.token } : {}),
@@ -108,6 +109,7 @@ export const api = {
   returnToBot: (id: string) => request<Conversation>(conversation(id) + '/return-to-bot', write({})),
   updateStatus: (id: string, status: ConversationStatus, dispositionId?:string) =>
     request<Conversation>(conversation(id) + '/status', write({ status, dispositionId }, 'PATCH')),
+  getTransferQueues: () => request<Array<{name:string; assigneeIds:string[]}>>('/conversations/transfer-queues'),
   transfer: (id: string, department: string, assignedUserId?: string | null) =>
     request<Conversation>(conversation(id) + '/transfer', write({ department, assignedUserId })),
   getWidgetConfig: () => request<{ branding:Branding; enabled: boolean; consentVersion: string; privacyUrl?: string;
