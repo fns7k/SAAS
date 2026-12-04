@@ -90,12 +90,12 @@ export function LoginView({ busy, error, onSubmit }: {
   const page = useRef<HTMLElement>(null);
   useEntrance(page, '.vz-login-content, .vz-login-visual');
   const [visible, setVisible] = useState(false);
-  const { brand } = useBrand();
+  const { brand, panelTheme } = useBrand();
   const EyeIcon = visible ? EyeOff : Eye;
 
   return <main ref={page} className="vz-login">
     <section className="vz-login-content">
-      <Brand inverse showSubtitle={false} />
+      <Brand inverse={panelTheme === 'dark'} showSubtitle={false} />
       <form className="vz-login-form" onSubmit={onSubmit} aria-busy={busy}>
         <div>
           <h1>Acesse sua conta</h1>

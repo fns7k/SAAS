@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Bell, Building2, ChevronDown, ChevronRight, ClipboardList, CreditCard, LogOut, Menu, Copy, Check, Phone, Settings2, ShieldCheck, Sparkles, UsersRound } from 'lucide-react';
 import type { User } from '../../types';
+import { ThemeButton } from './ThemeButton';
+import { useBrand } from './TenantBrand';
 import { Brand } from './Brand';
 import { getView, type NavView } from './Sidebar';
 
@@ -27,6 +29,7 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
   onNavigate: (view: NavView) => void;
   availableViews: readonly NavView[];
 }) {
+  const { panelTheme } = useBrand();
   const header = useRef<HTMLElement>(null);
   const [account,setAccount]=useState<{name:string;id:string;canSwitch:boolean}>();
   const [channels,setChannels]=useState<{channel:string;enabled:boolean;configured:boolean;connected:boolean;active:number;total:number}[]>([]);
@@ -111,12 +114,13 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
   return <header className="vz-navbar" ref={header}>
     <div className="vz-mobile-brand">
       <button className="vz-icon-button" type="button" onClick={onOpenMenu} aria-label="Abrir menu"><Menu size={21} /></button>
-      <Brand inverse />
+      <Brand inverse={panelTheme === 'dark'} />
     </div>
     {!!availableViews.length && <div className="vz-breadcrumb" aria-label="Localização na plataforma">
       <span>{view.section}</span><ChevronRight size={14} aria-hidden="true" /><strong>{view.title}</strong>
     </div>}
     <div className="vz-nav-actions">
+      <ThemeButton />
       {channelsAvailable && <details className="vz-popover">
         <summary className="vz-channels-trigger">Canais <ChevronDown size={14} aria-hidden="true" /></summary>
         <div className="vz-popover-panel">

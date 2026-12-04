@@ -2,7 +2,10 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { api, type Branding } from '../../api/client';
 import { StartupScreen } from './StartupScreen';
 
-const BrandContext = createContext<{ brand: Branding; updateBrand: (brand: Branding) => void } | null>(null);
+type Theme = 'light' | 'dark';
+const preferenceKey = 'circle-panel-theme';
+
+const BrandContext = createContext<{ brand: Branding; updateBrand: (brand: Branding) => void; panelTheme: Theme; togglePanelTheme: () => void } | null>(null);
 
 export function useBrand() {
   const context = useContext(BrandContext);
@@ -12,6 +15,17 @@ export function useBrand() {
 
 export function TenantBrand({ children, embedded }: { children: ReactNode; embedded: boolean }) {
   const [brand, updateBrand] = useState<Branding>();
+  const [panelTheme, setPanelTheme] = useState<Theme>(() => {
+    try { return !embedded && sessionStorage.getItem(preferenceKey) === 'dark' ? 'dark' : 'light'; }
+    catch { return 'light'; }
+  });
+
+  function togglePanelTheme() {
+    const next = panelTheme === 'dark' ? 'light' : 'dark';
+    setPanelTheme(next);
+    try { sessionStorage.setItem(preferenceKey, next); } catch { /* The theme still applies to the open page. */ }
+  }
+
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -24,8 +38,8 @@ export function TenantBrand({ children, embedded }: { children: ReactNode; embed
     const root = document.documentElement;
     root.style.setProperty('--brand-primary', brand.primaryColor);
     root.style.setProperty('--brand-secondary', brand.secondaryColor);
-    root.classList.toggle('dark', brand.theme === 'dark');
-    root.dataset.brandTheme = brand.theme;
+
+
     document.title = (embedded ? 'Atendimento ' : 'Circle Atendimento | ') + brand.name;
     const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (favicon && brand.faviconUrl) {
@@ -37,6 +51,13 @@ export function TenantBrand({ children, embedded }: { children: ReactNode; embed
     }
   }, [brand,embedded]);
 
+  const theme = embedded ? brand?.theme : panelTheme;
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', theme === 'dark');
+    return () => { root.classList.remove('dark'); };
+  }, [theme]);
+
   if (!brand) return <StartupScreen message={error || 'Carregando atendimento…'} error={Boolean(error)} />;
-  return <BrandContext.Provider value={{brand,updateBrand}}>{children}</BrandContext.Provider>;
+  return <BrandContext.Provider value={{brand,updateBrand,panelTheme,togglePanelTheme}}>{children}</BrandContext.Provider>;
 }

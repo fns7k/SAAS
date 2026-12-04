@@ -1,3 +1,4 @@
+import { ThemeButton } from '../layout/ThemeButton';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useEntrance, useViewportEntrance } from '../../animations';
 import { api, type AICreditPackageRequest, type CommercialLead, type PlanFeatures, type PlanRecord, type TenantRecord } from '../../api/client';
@@ -127,6 +128,7 @@ export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-semibold">Administração da plataforma</h1>
       <div className="flex gap-4"><a href="/" className="underline">Ir para atendimento</a>
+        <ThemeButton />
         <button type="button" className="underline" onClick={() => void run(async () => { await onLogout(); return ''; },false)}>Sair</button></div>
     </header>
     {error && <p role="alert" className="vz-feedback">{error}</p>}

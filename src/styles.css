@@ -142,41 +142,45 @@
   --shadow-elevated: 0 18px 44px -18px #000000a6, 0 4px 12px -4px #00000073;
 }
 
-/* The tenant brand may still request a light shell; keep the tokens coherent. */
-.dark {
-  color-scheme: dark;
-  --background: #141414;
-  --foreground: #ededef;
-  --card: #1b1b1d;
-  --card-foreground: #ededef;
-  --popover: #222226;
-  --popover-foreground: #ededef;
-  --primary: #1f7a56;
-  --primary-foreground: #f4fbf7;
-  --secondary: #232327;
-  --secondary-foreground: #ededef;
-  --muted: #232327;
-  --muted-foreground: #a3a3aa;
-  --accent: #26262b;
-  --accent-foreground: #ededef;
-  --destructive: #e5484d;
-  --destructive-foreground: #fdf3f3;
-  --border: #2b2b30;
-  --input: #3a3a41;
-  --ring: #3ecf8e;
-  --chart-1: #3ecf8e;
-  --chart-2: #7aa7f0;
-  --chart-3: #5fc9d8;
-  --chart-4: #e3bd72;
-  --chart-5: #b0b0ba;
-  --sidebar: #121213;
-  --sidebar-foreground: #e6e6e9;
-  --sidebar-primary: #3ecf8e;
-  --sidebar-primary-foreground: #0d1712;
-  --sidebar-accent: #1f1f22;
-  --sidebar-accent-foreground: #f2f2f4;
-  --sidebar-border: #26262a;
-  --sidebar-ring: #3ecf8e;
+:root:where(:not(.dark)) {
+  color-scheme: light;
+  --background: #f5f7f6;
+  --foreground: #17221e;
+  --card: #fff;
+  --card-foreground: var(--foreground);
+  --popover: #fff;
+  --popover-foreground: var(--foreground);
+  --primary: #176548;
+  --secondary: #eef2ef;
+  --secondary-foreground: var(--foreground);
+  --muted: #edf2ef;
+  --muted-foreground: #526259;
+  --accent: #e7eeea;
+  --accent-foreground: var(--foreground);
+  --border: #dce5df;
+  --input: #c4d1c9;
+  --ring: #227257;
+  --emerald: #176548;
+  --emerald-soft: #e7f3eb;
+  --emerald-soft-foreground: #176548;
+  --status-ai: #e7f3eb;
+  --status-ai-foreground: #176548;
+  --status-info: #e8f0fc;
+  --status-info-foreground: #28558f;
+  --status-warning: #fff2d5;
+  --status-warning-foreground: #765017;
+  --status-danger: #fbe9e9;
+  --status-danger-foreground: #9a282d;
+  --status-note: #fff5de;
+  --status-note-border: #e9d7ac;
+  --status-note-foreground: #70501e;
+  --chart-1: #16734f;
+  --chart-2: #315fbd;
+  --chart-3: #19788b;
+  --chart-4: #996917;
+  --chart-5: #616774;
+  --shadow-subtle: 0 1px 3px #17352712;
+  --shadow-elevated: 0 16px 40px -12px #17352738;
 }
 
 @layer base {
