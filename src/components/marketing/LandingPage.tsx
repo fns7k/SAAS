@@ -26,7 +26,6 @@ import '@fontsource/cormorant-garamond/latin-400.css';
 import '@fontsource/cormorant-garamond/latin-400-italic.css';
 import '@fontsource/cormorant-garamond/latin-500.css';
 import '@fontsource/cormorant-garamond/latin-600.css';
-import '@fontsource/cormorant-garamond/latin-700.css';
 import './landing.css';
 import './matrix.css';
 
@@ -98,6 +97,15 @@ const planBenefits: Record<PlanSlug, string[]> = {
 
 const whiteLabelTenants = [
   {
+    id: 'exemplo',
+    name: 'Empresa Exemplo',
+    domain: 'exemplo.circleatendimento.com.br',
+    slug: '/login/exemplo',
+    badge: 'Tecnologia · endereço próprio',
+    accent: '#0B1F3A',
+    surface: '#EBF2FA',
+  },
+  {
     id: 'horizonte',
     name: 'Clínica Horizonte',
     domain: 'atendimento.clinicahorizonte.com.br',
@@ -114,15 +122,6 @@ const whiteLabelTenants = [
     badge: 'Varejo · sua marca',
     accent: '#0284C7',
     surface: '#E0F2FE',
-  },
-  {
-    id: 'exemplo',
-    name: 'Empresa Exemplo',
-    domain: 'exemplo.circleatendimento.com.br',
-    slug: '/login/exemplo',
-    badge: 'Tecnologia · endereço próprio',
-    accent: '#0B1F3A',
-    surface: '#EBF2FA',
   },
 ] as const;
 
@@ -284,7 +283,12 @@ function LeadCaptureForm({
   }
 
   return (
-    <form className={compact ? 'cd-lead-form cd-lead-form-inline' : 'cd-lead-form'} data-lenis-prevent onSubmit={submit} aria-busy={busy}>
+    <form
+      className={compact ? 'cd-lead-form cd-lead-form-inline' : 'cd-lead-form'}
+      data-lenis-prevent={compact ? undefined : true}
+      onSubmit={submit}
+      aria-busy={busy}
+    >
       {onClose && (
         <button type="button" className="cd-close" onClick={onClose} aria-label="Fechar">
           <X size={20} aria-hidden="true" />
@@ -589,21 +593,21 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
                   Veja com a sua marca
                 </p>
                 <p className="mt-1 text-xs text-[#475E7A]">Escolha uma empresa de exemplo:</p>
-                <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Alternar empresa de exemplo">
+                <div className="mt-3 flex flex-wrap items-center gap-0.5 sm:gap-1" role="group" aria-label="Alternar empresa de exemplo">
                   {whiteLabelTenants.map((tenant, index) => (
                     <button
                       key={tenant.id}
                       type="button"
                       aria-pressed={activeTenantIndex === index}
                       onClick={() => setActiveTenantIndex(index)}
-                      className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                      className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-full border px-1.5 py-1.5 text-[10px] font-semibold transition-colors sm:gap-1 sm:px-2 ${
                         activeTenantIndex === index
                           ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
                           : 'border-[#D6E2F0] bg-white text-[#0B1F3A] hover:border-[#1D4ED8]/50'
                       }`}
                     >
                       <span
-                        className="h-2 w-2 rounded-full"
+                        className="h-1.5 w-1.5 rounded-full"
                         style={{ backgroundColor: activeTenantIndex === index ? '#FFFFFF' : tenant.accent }}
                         aria-hidden="true"
                       />

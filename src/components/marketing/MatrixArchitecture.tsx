@@ -1,15 +1,13 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AnimatePresence, motion, useInView, useReducedMotion, useScroll } from 'framer-motion';
+import { useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Blocks, Bot, Building2, Check, Code2, Globe2, Headphones, MessageSquare } from 'lucide-react';
+import { ArchitectureMap } from './ArchitectureMap';
 import { RevealText } from '../motion/RevealText';
-
-const Stage = lazy(() => import('../canvas/ProductStage3D'));
 
 const hotspots = [
   {
     code: '01',
     title: 'Motor Multi-Tenant',
-    positionClass: 'matrix-hotspot-tl',
     icon: Blocks,
     kicker: 'Isolamento por tenant_id',
     description:
@@ -23,7 +21,6 @@ const hotspots = [
   {
     code: '02',
     title: 'White-Label Real',
-    positionClass: 'matrix-hotspot-tr',
     icon: Globe2,
     kicker: 'Domínio e marca próprios',
     description:
@@ -37,7 +34,6 @@ const hotspots = [
   {
     code: '03',
     title: 'IA com Fallback Humano',
-    positionClass: 'matrix-hotspot-bl',
     icon: Bot,
     kicker: 'RAG + handoff',
     description:
@@ -51,7 +47,6 @@ const hotspots = [
   {
     code: '04',
     title: 'Integrações & API',
-    positionClass: 'matrix-hotspot-br',
     icon: Code2,
     kicker: 'Webhooks · WhatsApp Cloud API',
     description:
@@ -64,66 +59,14 @@ const hotspots = [
   },
 ] as const;
 
-class StageBoundary extends Component<{ children: ReactNode; onError?: () => void }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  componentDidCatch() {
-    this.props.onError?.();
-  }
-  render() {
-    return this.state.failed ? null : this.props.children;
-  }
-}
-
-function detectWebGL(): boolean {
-  if (typeof document === 'undefined') return false;
-  try {
-    const canvas = document.createElement('canvas');
-    return Boolean(
-      (typeof WebGL2RenderingContext !== 'undefined' && canvas.getContext('webgl2')) ||
-        canvas.getContext('webgl') ||
-        canvas.getContext('experimental-webgl'),
-    );
-  } catch {
-    return false;
-  }
-}
-
 export function MatrixArchitecture() {
-  const stageRef = useRef<HTMLDivElement>(null);
-  const inView = useInView(stageRef, { margin: '120px 0px' });
   const reduced = useReducedMotion();
-  const { scrollYProgress } = useScroll({ target: stageRef, offset: ['start end', 'end start'] });
 
   const [selected, setSelected] = useState(0);
   const [hovered, setHovered] = useState<number | null>(null);
-  const [webglReady, setWebglReady] = useState(false);
-  const [webglFailed, setWebglFailed] = useState(false);
-  const [compact, setCompact] = useState(false);
 
   const activeIndex = hovered ?? selected;
   const current = hotspots[activeIndex];
-
-  useEffect(() => {
-    const query = matchMedia('(max-width: 700px)');
-    const update = () => setCompact(query.matches);
-    update();
-    if (query.addEventListener) query.addEventListener('change', update);
-    else query.addListener(update);
-    return () => {
-      if (query.removeEventListener) query.removeEventListener('change', update);
-      else query.removeListener(update);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (inView && !compact && !webglReady && !webglFailed) {
-      if (detectWebGL()) setWebglReady(true);
-      else setWebglFailed(true);
-    }
-  }, [inView, compact, webglReady, webglFailed]);
 
   return (
     <section id="recursos" className="cd-site-section matrix-architecture" tabIndex={-1}>
@@ -137,47 +80,16 @@ export function MatrixArchitecture() {
           </h2>
         </RevealText>
         <p className="max-w-md text-[15px] leading-relaxed text-[#475E7A]">
-          O palco abaixo é o núcleo da plataforma. Passe o mouse ou toque nos quatro pontos para ver,
-          em uma frase, o que sustenta cada empresa.
+          O mapa abaixo mostra o caminho de cada conversa dentro da plataforma. Passe o mouse ou
+          toque nos quatro pontos para destacar cada garantia.
         </p>
       </div>
 
-      <div
-        ref={stageRef}
-        className="matrix-showcase-stage relative overflow-hidden rounded-3xl border border-[#D6E2F0] bg-[#F6F9FC]"
-      >
+      <div className="matrix-showcase-stage relative overflow-hidden rounded-3xl border border-[#D6E2F0] bg-[#F6F9FC]">
         <div className="matrix-stage-grid-bg" aria-hidden="true" />
         <div className="matrix-stage-halo" aria-hidden="true" />
 
-        {/* Static procedural architectural fallback (also shown while WebGL loads or if WebGL is unavailable) */}
-        <div
-          className={`matrix-stage-fallback ${webglReady && !webglFailed && !compact ? 'is-hidden-when-canvas' : ''}`}
-          aria-hidden="true"
-        >
-          <div className="matrix-monolith">
-            <span className="matrix-monolith-ring" />
-            <i />
-            <i />
-            <i />
-            <b />
-          </div>
-        </div>
-
-        {/* Interactive Three.js procedural scene */}
-        {webglReady && !webglFailed && !compact && inView && (
-          <div className="matrix-stage-canvas" aria-hidden="true">
-            <StageBoundary onError={() => setWebglFailed(true)}>
-              <Suspense fallback={null}>
-                <Stage
-                  architecture
-                  progress={scrollYProgress}
-                  reduced={Boolean(reduced)}
-                  activeHotspot={activeIndex}
-                />
-              </Suspense>
-            </StageBoundary>
-          </div>
-        )}
+        <ArchitectureMap activeIndex={activeIndex} />
 
         {/* 4 Interactive Hotspots */}
         <div className="matrix-hotspots" role="group" aria-label="Pilares da arquitetura da plataforma">
@@ -190,7 +102,7 @@ export function MatrixArchitecture() {
                 type="button"
                 aria-expanded={isActive}
                 aria-controls="matrix-architecture-panel"
-                className={`matrix-hotspot ${spot.positionClass}`}
+                className="matrix-hotspot"
                 data-active={isActive}
                 onPointerEnter={event => {
                   if (event.pointerType === 'mouse') setHovered(index);

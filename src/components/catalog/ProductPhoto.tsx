@@ -18,6 +18,6 @@ function ProductThumbnail({ url, name }: { url?: string; name: string }) {
   </div>;
 
   return <a href={url} target="_blank" rel="noreferrer" className="vz-product-photo" aria-label={`Ampliar foto de ${name}`}>
-    <img src={url} alt={name} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+    <img src={url} alt={name} width={600} height={600} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
   </a>;
 }

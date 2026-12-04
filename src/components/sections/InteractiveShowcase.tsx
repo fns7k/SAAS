@@ -26,7 +26,13 @@ export function InteractiveShowcase({ items = features }: { items?: readonly (re
   const reduced = useReducedMotion();
   const { scrollYProgress } = useScroll({ target: stage });
   useEffect(() => {
-    if (visible && typeof WebGL2RenderingContext !== 'undefined') setReady(true);
+    if (!visible) return;
+    try {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      if (!gl) return;
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      setReady(true);
+    } catch { /* without WebGL2 the CSS sculpture stays */ }
   }, [visible]);
   return <section id="vitrine" className="editorial-showcase px-5 py-24 text-center">
     <RevealText><p className="editorial-kicker">A plataforma</p><h2>Um centro para<br /> toda conversa.</h2></RevealText>
