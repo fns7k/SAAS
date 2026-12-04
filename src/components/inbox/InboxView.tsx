@@ -359,13 +359,14 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
               <div className="vit-inbox-case-profile">
                 <ContactAvatar name={c.contactName} />
                 <div className="min-w-0"><strong className="vit-inbox-truncate" title={c.contactName}>{c.contactName}</strong>
-                  <span className="vit-inbox-truncate" title={c.id}>{c.id}</span></div>
+                  {canReadContact && <span className="vit-inbox-truncate" title={c.contactEmail || undefined}>
+                    {c.contactEmail || 'E-mail não informado'}
+                  </span>}</div>
               </div>
               <div className="vit-inbox-case-group">
                 <h4><UserRound size={14} /> Contato</h4>
                 <dl>
                   {canReadContact && <>
-                    <div><dt>E-mail</dt><dd>{c.contactEmail || 'Não informado'}</dd></div>
                     <div><dt>Telefone</dt><dd>{c.contactPhone || 'Não informado'}</dd></div>
                   </>}
                   <div><dt>Consentimento</dt><dd>{c.consentAt ? time(c.consentAt) + (c.consentVersion ? ' · v' + c.consentVersion : '') : 'Sem registro'}</dd></div>
