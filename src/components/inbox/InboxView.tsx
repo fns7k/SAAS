@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRightLeft, BookOpen, ChevronRight, CircleCheck, Clock3, Inbox, Info, ListFilter, LockKeyhole, MessageCircle, MessagesSquare, PanelRight, Search, Send, Sparkles, StickyNote, UserRound } from 'lucide-react';
 import { api } from '../../api/client';
 import { TransferFields } from './TransferFields';
@@ -296,8 +296,8 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
         </div>
       </section>
 
-      <section key={c?.id ?? 'empty-chat'} className="vit-inbox-pane vit-inbox-chat" aria-label="Conversa">
-        {c && active ? <>
+      <section className="vit-inbox-pane vit-inbox-chat" aria-label="Conversa">
+        {c && active ? <Fragment key={c.id}>
           <header className="vit-inbox-chat-header">
             <div className="vit-inbox-contact">
               <ContactAvatar name={c.contactName} />
@@ -353,18 +353,18 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
             {!ongoing ? 'Atendimento finalizado.' : human && c.assignedUserName ? 'Em atendimento por ' + c.assignedUserName + '.' :
               canManage ? 'Assuma a conversa para responder ao cliente.' : 'Esta conversa está disponível para consulta.'}
           </p>}
-        </> : <>
+        </Fragment> : <>
           <div className="vit-inbox-pane-heading vit-inbox-flat-heading"><span className="vit-inbox-heading-icon"><MessageCircle size={17} /></span><h3>Conversa</h3></div>
           <EmptyChat loading={Boolean(selected)} failed={Boolean(detailError)} retry={() => setRefresh(previous => previous + 1)} />
         </>}
       </section>
 
-      <aside key={c?.id ?? 'empty-case'} className="vit-inbox-pane vit-inbox-case" aria-label="Detalhes do atendimento">
+      <aside className="vit-inbox-pane vit-inbox-case" aria-label="Detalhes do atendimento">
         <div className="vit-inbox-pane-heading vit-inbox-flat-heading">
           <span className="vit-inbox-heading-icon"><PanelRight size={17} /></span>
           <h3>Detalhes do caso</h3>
         </div>
-        {c && active ? <>
+        {c && active ? <Fragment key={c.id}>
           <div className="vit-inbox-case-tabs" role="group" aria-label="Detalhes e notas">
             <button type="button" aria-pressed={!notesOpen} onClick={() => setTab('case')}>Ficha</button>
             {canOpenNotes && <button type="button" aria-pressed={notesOpen} onClick={() => setTab('notes')}>
@@ -431,7 +431,7 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
               </article>)}
             </>}
           </div>
-        </> : <div className="vit-inbox-case-empty"><PanelRight size={23} strokeWidth={1.55} /><p>O perfil do contato, a triagem e as notas aparecem ao abrir uma conversa.</p></div>}
+        </Fragment> : <div className="vit-inbox-case-empty"><PanelRight size={23} strokeWidth={1.55} /><p>O perfil do contato, a triagem e as notas aparecem ao abrir uma conversa.</p></div>}
       </aside>
     </div>
   </section>;

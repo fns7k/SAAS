@@ -8,57 +8,57 @@ const Stage = lazy(() => import('../canvas/ProductStage3D'));
 const hotspots = [
   {
     code: '01',
-    title: 'Um ambiente por empresa',
+    title: 'Motor Multi-Tenant',
     positionClass: 'matrix-hotspot-tl',
     icon: Blocks,
-    kicker: 'Sem mistura',
+    kicker: 'Isolamento por tenant_id',
     description:
-      'Cada empresa tem o seu espaço dentro da plataforma: conversas, arquivos, equipe e cota de IA separados. O que é de um cliente nunca aparece para o outro.',
+      'Cada empresa roda em um espaço isolado por tenant_id: conversas, arquivos, equipe e cota de IA separados. O que é de um cliente nunca aparece para o outro.',
     steps: [
       { name: 'A sua empresa', detail: 'Conversas, arquivos e time só seus', icon: Building2 },
-      { name: 'Qualquer outra empresa', detail: 'Espaço totalmente separado, sem cruzamento', icon: Building2 },
+      { name: 'Qualquer outra empresa', detail: 'Espaço separado, sem cruzamento', icon: Building2 },
     ],
     conclusion: 'Nem por engano um dado cruza para outra empresa',
   },
   {
     code: '02',
-    title: 'Seu endereço, sua marca',
+    title: 'White-Label Real',
     positionClass: 'matrix-hotspot-tr',
     icon: Globe2,
-    kicker: 'Parece seu',
+    kicker: 'Domínio e marca próprios',
     description:
       'Seu cliente entra por atendimento.suaempresa.com.br e vê o seu logo, as suas cores e a sua saudação. A tecnologia por trás simplesmente não aparece.',
     steps: [
-      { name: 'Endereço próprio', detail: 'Subdomínio da empresa ou domínio próprio', icon: Globe2 },
+      { name: 'Endereço próprio', detail: 'Um endereço como atendimento.suaempresa.com.br', icon: Globe2 },
       { name: 'Chat personalizado', detail: 'Logo, cores, posição e textos seus', icon: MessageSquare },
     ],
     conclusion: 'A experiência é 100% da sua empresa',
   },
   {
     code: '03',
-    title: 'IA que chama gente',
+    title: 'IA com Fallback Humano',
     positionClass: 'matrix-hotspot-bl',
     icon: Bot,
-    kicker: 'Sem robô chato',
+    kicker: 'RAG + handoff',
     description:
-      'A IA responde o que está nos seus documentos e no seu catálogo. Se a pergunta foge disso, ou se o cliente pede uma pessoa, a conversa vai para o seu time na hora — com o histórico inteiro.',
+      'A IA responde o que está nos seus documentos e no seu catálogo (RAG). Se a pergunta foge disso, ou se o cliente pede uma pessoa, a conversa vai para a sua equipe na hora — com o histórico inteiro.',
     steps: [
       { name: 'Resposta na hora', detail: 'Com base nos seus documentos e produtos', icon: Bot },
-      { name: 'Pessoa entra em cena', detail: 'Times por setor e notas internas', icon: Headphones },
+      { name: 'Pessoa entra em cena', detail: 'Equipes por setor e anotações internas', icon: Headphones },
     ],
     conclusion: 'O cliente nunca fica sem resposta',
   },
   {
     code: '04',
-    title: 'Conecta com tudo',
+    title: 'Integrações & API',
     positionClass: 'matrix-hotspot-br',
     icon: Code2,
-    kicker: 'Sem retrabalho',
+    kicker: 'Webhooks · WhatsApp Cloud API',
     description:
-      'Ligue o WhatsApp oficial, o chat do site e os sistemas que você já usa. As informações andam sozinhas e ninguém precisa copiar nada à mão.',
+      'Ligue o WhatsApp oficial, o chat do site e os sistemas que você já usa por API e Webhooks. As informações andam sozinhas e ninguém precisa copiar nada à mão.',
     steps: [
       { name: 'WhatsApp e chat', detail: 'Os dois canais no mesmo lugar', icon: MessageSquare },
-      { name: 'Seus sistemas', detail: 'Integração com CRM, ERP e outros via API', icon: Code2 },
+      { name: 'Seus sistemas', detail: 'Conecta com o que você já usa', icon: Code2 },
     ],
     conclusion: 'Menos planilha, mais atendimento',
   },
@@ -129,13 +129,16 @@ export function MatrixArchitecture() {
     <section id="recursos" className="cd-site-section matrix-architecture" tabIndex={-1}>
       <div className="mb-10 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <RevealText>
-          <p className="cd-site-kicker tracking-[0.25em]">Conheça de perto</p>
+          <p className="cd-site-kicker tracking-[0.25em]">Arquitetura · motor multi-tenant</p>
           <h2 className="font-serif text-[#0B1F3A] leading-[0.95] tracking-tight">
-            Tudo o que você contrata, por dentro.
+            Quatro garantias.
+            <br />
+            Um só motor.
           </h2>
         </RevealText>
         <p className="max-w-md text-[15px] leading-relaxed text-[#475E7A]">
-          Toque ou clique nos quatro pontos ao redor do modelo. Cada um explica, em linguagem simples, uma parte do que a sua empresa recebe.
+          O palco abaixo é o núcleo da plataforma. Passe o mouse ou toque nos quatro pontos para ver,
+          em uma frase, o que sustenta cada empresa.
         </p>
       </div>
 

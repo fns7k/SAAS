@@ -2,11 +2,9 @@
 import {
   ArrowRight,
   ArrowUp,
-  Bot,
   Check,
   ChevronDown,
   Globe2,
-  Headphones,
   LoaderCircle,
   Lock,
   Menu,
@@ -17,7 +15,6 @@ import {
   X,
 } from 'lucide-react';
 import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
-import { LandingDemo } from './LandingDemo';
 import { SmoothScroll } from '../motion/SmoothScroll';
 import { MagneticButton } from '../motion/MagneticButton';
 import { RevealText } from '../motion/RevealText';
@@ -60,42 +57,42 @@ type MarketingPlan = Plan & { slug: PlanSlug };
 const planTitles: Record<PlanSlug, string> = {
   essencial: 'Essencial',
   profissional: 'Profissional',
-  enterprise: 'Enterprise',
+  enterprise: 'Grande empresa',
 };
 
 const planTaglines: Record<PlanSlug, string> = {
   essencial: 'Para começar a atender melhor sem mexer no seu site.',
   profissional: 'Para vender e atender no site e no WhatsApp com a sua marca.',
-  enterprise: 'Para operações grandes, com integrações e acompanhamento dedicado.',
+  enterprise: 'Para quem atende em grande volume e precisa de integrações e acompanhamento dedicado.',
 };
 
 const planBenefits: Record<PlanSlug, string[]> = {
   essencial: [
     '3.000 créditos de IA por mês',
     'Até 3 atendentes ao mesmo tempo',
-    'Até 3 setores (times)',
+    'Até 3 equipes (setores)',
     'Chat no site com a sua marca',
     'Endereço próprio da empresa',
-    'Base de conhecimento básica',
-    'Conversa passa para uma pessoa quando precisa',
+    'IA treinada com os seus documentos principais',
+    'A conversa passa para uma pessoa quando precisa',
   ],
   profissional: [
     '10.000 créditos de IA por mês',
     'Até 10 atendentes ao mesmo tempo',
-    'Até 10 setores, incluindo times internos',
-    'WhatsApp oficial conectado',
-    'Seu domínio: atendimento.suaempresa.com.br',
+    'Até 10 equipes, incluindo áreas internas',
+    'WhatsApp da sua empresa conectado',
+    'Seu endereço: atendimento.suaempresa.com.br',
     'IA treinada no seu catálogo de produtos',
-    'Respostas rápidas para perguntas frequentes',
-    'Relatórios de atendimento',
+    'Respostas prontas para as perguntas mais comuns',
+    'Relatórios simples de atendimento',
   ],
   enterprise: [
     '50.000 créditos de IA por mês',
-    'Atendentes e times ilimitados',
-    'Sua marca em tudo (white-label completo)',
-    'Automações, campanhas, webhooks e API',
-    'Auditoria e conformidade com a LGPD',
-    'Suporte dedicado de implantação',
+    'Atendentes e equipes ilimitados',
+    'Sua marca em tudo: nada da Circle aparece',
+    'Integrações com os seus sistemas e automações',
+    'Registro de acessos e proteção de dados (LGPD)',
+    'Time dedicado para colocar tudo no ar com você',
   ],
 };
 
@@ -105,7 +102,7 @@ const whiteLabelTenants = [
     name: 'Clínica Horizonte',
     domain: 'atendimento.clinicahorizonte.com.br',
     slug: '/login/horizonte',
-    badge: 'Saúde · domínio próprio',
+    badge: 'Saúde · endereço próprio',
     accent: '#1D4ED8',
     surface: '#EBF2FA',
   },
@@ -114,7 +111,7 @@ const whiteLabelTenants = [
     name: 'Atelier Lumière',
     domain: 'concierge.atelierlumiere.com.br',
     slug: '/login/lumiere',
-    badge: 'Varejo · marca própria',
+    badge: 'Varejo · sua marca',
     accent: '#0284C7',
     surface: '#E0F2FE',
   },
@@ -123,7 +120,7 @@ const whiteLabelTenants = [
     name: 'Empresa Exemplo',
     domain: 'exemplo.circleatendimento.com.br',
     slug: '/login/exemplo',
-    badge: 'Tecnologia · subdomínio próprio',
+    badge: 'Tecnologia · endereço próprio',
     accent: '#0B1F3A',
     surface: '#EBF2FA',
   },
@@ -131,8 +128,8 @@ const whiteLabelTenants = [
 
 const comparisonRows = [
   {
-    label: 'Respostas de IA por mês',
-    hint: 'Créditos inclusos na mensalidade',
+    label: 'Créditos de IA por mês',
+    hint: 'Já incluídos na mensalidade; cada resposta automática usa créditos',
     values: { essencial: '3.000', profissional: '10.000', enterprise: '50.000' },
   },
   {
@@ -141,9 +138,9 @@ const comparisonRows = [
     values: { essencial: 'Até 3', profissional: 'Até 10', enterprise: 'Ilimitados' },
   },
   {
-    label: 'Times (setores)',
+    label: 'Equipes (setores)',
     hint: 'Como as conversas são divididas entre áreas',
-    values: { essencial: 'Até 3', profissional: 'Até 10 + internos', enterprise: 'Ilimitados' },
+    values: { essencial: 'Até 3', profissional: 'Até 10 + áreas internas', enterprise: 'Ilimitadas' },
   },
   {
     label: 'Chat com a sua marca no site',
@@ -151,46 +148,46 @@ const comparisonRows = [
     values: { essencial: true, profissional: true, enterprise: true },
   },
   {
-    label: 'WhatsApp oficial',
-    hint: 'Número verificado da sua empresa, sem risco de bloqueio',
+    label: 'WhatsApp da sua empresa',
+    hint: 'Número verificado, sem risco de bloqueio',
     values: { essencial: false, profissional: true, enterprise: true },
   },
   {
     label: 'Endereço próprio',
-    hint: 'Onde você e sua equipe acessam a plataforma',
-    values: { essencial: 'Subdomínio', profissional: 'Domínio próprio', enterprise: 'Domínio próprio' },
+    hint: 'O endereço que o seu cliente acessa para falar com você',
+    values: { essencial: 'Endereço da empresa', profissional: 'Seu endereço próprio', enterprise: 'Seu endereço próprio' },
   },
   {
-    label: 'IA treinada no seu catálogo',
-    hint: 'A IA responde com base nos seus produtos e documentos',
-    values: { essencial: 'Base básica', profissional: true, enterprise: true },
+    label: 'IA com o seu conteúdo',
+    hint: 'Ela responde com base nos seus produtos e documentos',
+    values: { essencial: 'Documentos principais', profissional: true, enterprise: true },
   },
   {
     label: 'Integrações e automações',
-    hint: 'Conexão com CRM, ERP e outros sistemas',
+    hint: 'Conecta com os sistemas que você já usa',
     values: { essencial: false, profissional: 'Relatórios', enterprise: 'Completo' },
   },
   {
     label: 'Segurança e LGPD',
-    hint: 'Histórico de acessos e privacidade dos dados',
+    hint: 'Privacidade, registro de acessos e proteção de dados',
     values: { essencial: true, profissional: true, enterprise: 'Avançado + implantação dedicada' },
   },
 ] as const;
 
 const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 const faqs = [
+  ['Sou leigo em tecnologia. Consigo usar?', 'Sim — e é justamente por isso que existe a implantação assistida. A gente cria o ambiente, instala o chat no seu site, conecta o WhatsApp e treina a IA com o seu material. Você só acompanha e aprova.'],
   ['Preciso trocar o meu site?', 'Não. Você cola uma única linha de código no seu site e o chat aparece com a sua marca. O seu site continua exatamente como está.'],
-  ['Como a IA sabe o que responder?', 'Ela é treinada com os documentos e o catálogo de produtos da sua empresa. Responde somente com base nesse material — e quando não encontra a resposta, não inventa.'],
+  ['Como a IA sabe o que responder?', 'Ela usa os documentos e o catálogo de produtos da sua empresa como material de consulta. Responde somente com base nisso — e, quando não encontra a resposta, não inventa.'],
   ['E se a IA não souber responder?', 'A conversa passa automaticamente para uma pessoa da sua equipe, com todo o histórico. O cliente não precisa repetir nada.'],
-  ['O que são os créditos de IA?', 'São a medida de uso da inteligência artificial: cada resposta consome créditos. Todo plano inclui uma cota mensal que renova. Se acabar, você compra recargas extras que não expiram.'],
-  ['O WhatsApp é oficial?', 'Sim. Usamos a API oficial da Meta (WhatsApp Cloud API) com o número da sua empresa — o mesmo canal verificado que grandes empresas usam, sem risco de bloqueio.'],
-  ['Meus dados ficam seguros?', 'Sim. Cada empresa tem um espaço separado: ninguém vê os dados de outro cliente. O acesso é por perfil, tudo fica registrado e seguimos a LGPD.'],
-  ['Preciso de equipe técnica?', 'Não. Nosso time configura tudo com você. Se você tiver um desenvolvedor, ele também pode integrar com os seus sistemas via API e webhooks.'],
+  ['O que são os créditos de IA?', 'É a forma de medir o quanto a IA respondeu: cada resposta automática consome créditos. Todo plano inclui uma cota mensal que renova. Se acabar, você compra recargas extras que não expiram.'],
+  ['O WhatsApp é oficial?', 'Sim. A conexão é feita pelo canal oficial do WhatsApp, com o número da sua empresa — o mesmo tipo de conta verificada usada por grandes empresas, sem risco de bloqueio.'],
+  ['Meus dados ficam seguros?', 'Sim. Cada empresa tem um espaço separado: ninguém vê os dados de outra. O acesso é por perfil, cada atendimento fica registrado e seguimos a LGPD (a lei de proteção de dados).'],
+  ['Preciso de equipe técnica?', 'Não. Nosso time configura tudo com você. Se você tiver alguém de tecnologia, também é possível conectar com os seus sistemas por API — uma forma padrão de um programa conversar com outro.'],
 ];
 const navigation = [
-  ['#como-funciona', 'Como funciona'],
-  ['#recursos', 'Por dentro'],
-  ['#white-label', 'Sua marca'],
+  ['#recursos', 'Arquitetura'],
+  ['#white-label', 'White-Label'],
   ['#planos', 'Planos'],
 ] as const;
 
@@ -272,7 +269,7 @@ function LeadCaptureForm({
       <div className="cd-lead-success" role="status" aria-live="polite">
         <Sparkles size={30} aria-hidden="true" />
         <h2>Recebemos seu interesse!</h2>
-        <p>Nosso time entra em contato para montar o seu ambiente e marcar a demonstração.</p>
+        <p>Nosso time entra em contato para montar o seu ambiente e planejar a implantação com você.</p>
         {onClose ? (
           <button className="cd-button" type="button" onClick={onClose}>
             Fechar
@@ -294,7 +291,7 @@ function LeadCaptureForm({
         </button>
       )}
       <p className="cd-site-kicker tracking-[0.25em]">Fale com nosso time</p>
-      <h2>Solicitar demonstração</h2>
+      <h2>Solicitar implantação</h2>
       {leadError && <p role="alert">{leadError}</p>}
       <div className={compact ? 'grid gap-3 sm:grid-cols-2' : 'grid gap-3'}>
         <input name="name" aria-label="Seu nome" placeholder="Seu nome" required maxLength={160} />
@@ -367,14 +364,21 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
   const [selectedPlanSlug, setSelectedPlanSlug] = useState('');
   const [selectedExtraPackage, setSelectedExtraPackage] = useState<AICreditPackageCode | ''>('');
   const [activeTenantIndex, setActiveTenantIndex] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
   const orderedPlans = planOrder.map(slug => plans.find(plan => plan.slug === slug)).filter(isMarketingPlan);
-  const mockup = useRef<HTMLDivElement>(null);
 
   const reduced = useReducedMotion();
   const { scrollYProgress } = useScroll();
   const { scrollYProgress: heroScroll } = useScroll({ target: heroRef, offset: ['start start', 'end start'] });
-  const heroCardY = useTransform(heroScroll, [0, 1], [0, -34]);
-  const heroSecondaryCardY = useTransform(heroScroll, [0, 1], [0, 22]);
+  const heroArtY = useTransform(heroScroll, [0, 1], [0, 90]);
+  const heroArtScale = useTransform(heroScroll, [0, 1], [1, 1.05]);
+
+  useEffect(() => {
+    const update = () => setScrolled(window.scrollY > 16);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
+  }, []);
 
   const activeTenant = whiteLabelTenants[activeTenantIndex];
 
@@ -424,6 +428,7 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
 
       <header
         className="cd-site-header"
+        data-scrolled={scrolled || menuOpen}
         onKeyDown={event => {
           if (event.key === 'Escape' && menuOpen) {
             setMenuOpen(false);
@@ -470,7 +475,7 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
                   openLead();
                 }}
               >
-                Solicitar demonstração
+                Solicitar implantação
               </MagneticButton>
             </div>
           </div>
@@ -486,86 +491,56 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
             </ParallaxLayer>
           </div>
 
-          <div className="matrix-hero-shell mx-auto grid w-full max-w-[1220px] items-center gap-12 lg:grid-cols-12 lg:gap-10">
-            <div className="cd-site-hero-copy lg:col-span-7">
-              <RevealText>
-                <p className="cd-site-kicker tracking-[0.25em]">
-                  Atendimento 24h · Site, WhatsApp e gente de verdade
-                </p>
-                <h1 className="font-serif text-[#0B1F3A] leading-[0.95] tracking-tight">
-                  Seu atendimento
-                  <br />
-                  nunca para.
-                  <br />
-                  <em className="italic font-normal text-[#1D4ED8]">Com a sua marca.</em>
-                </h1>
-                <p className="mt-5 max-w-xl text-[17px] leading-[1.7] text-[#475E7A]">
-                  A IA responde na hora, no site e no WhatsApp, 24 horas por dia. Quando o assunto pede uma pessoa, sua equipe entra com a conversa inteira em mãos. Tudo com a sua marca e o seu domínio.
-                </p>
-              </RevealText>
+          <div className="matrix-hero-orbit" aria-hidden="true">
+            <motion.div
+              className="matrix-hero-orbit-inner"
+              style={reduced ? undefined : { y: heroArtY, scale: heroArtScale }}
+            >
+              <span className="matrix-orbit-ring ring-one" />
+              <span className="matrix-orbit-ring ring-two" />
+              <span className="matrix-orbit-ring ring-three" />
+              <span className="matrix-orbit-node node-one" />
+              <span className="matrix-orbit-node node-two" />
+              <span className="matrix-orbit-node node-three" />
+              <span className="matrix-orbit-node node-four" />
+              <span className="matrix-orbit-core" />
+            </motion.div>
+          </div>
 
-              <div className="cd-site-hero-actions">
-                <MagneticButton onClick={() => openLead()}>Solicitar demonstração</MagneticButton>
-                <a className="cd-button cd-button-quiet" href="#como-funciona">
-                  Ver como funciona <ArrowRight size={15} aria-hidden="true" />
-                </a>
-              </div>
+          <div className="matrix-hero-shell">
+            <RevealText>
+              <p className="cd-site-kicker tracking-[0.25em]">
+                Plataforma matriz · IA + Central Humana + White-Label
+              </p>
+              <h1 className="font-serif text-[#0B1F3A] leading-[0.95] tracking-tight">
+                Seu atendimento
+                <br />
+                nunca para.
+                <br />
+                <em className="italic font-normal text-[#1D4ED8]">Com a sua marca.</em>
+              </h1>
+              <p className="matrix-hero-sub">
+                Atenda em escala sem misturar nada: cada empresa roda no seu próprio espaço, com
+                conversas, equipe e dados isolados por <code>tenant_id</code>. A IA responde na hora,
+                a Central Humana assume quando precisa — e a sua marca aparece em tudo.
+              </p>
+            </RevealText>
 
-              <div className="cd-trust">
-                <ShieldCheck size={16} aria-hidden="true" />
-                <span>Sem trocar o seu site · WhatsApp oficial · Seus dados separados por empresa</span>
-              </div>
+            <div className="cd-site-hero-actions">
+              <MagneticButton onClick={() => openLead()}>Solicitar implantação</MagneticButton>
+              <a className="cd-button cd-button-quiet" href="#recursos">
+                Explorar a arquitetura <ArrowRight size={15} aria-hidden="true" />
+              </a>
             </div>
 
-            {/* Floating product showcase: a real conversation, in plain language */}
-            <div className="matrix-hero-editorial-panel lg:col-span-5" aria-hidden="true">
-              <motion.div style={{ y: reduced ? 0 : heroCardY }} className="matrix-hero-blueprint-card matrix-hero-chat">
-                <div className="matrix-chat-head">
-                  <span className="matrix-chat-brand">
-                    <i />
-                    Clínica Horizonte
-                  </span>
-                  <span className="matrix-chat-status">Atendimento online</span>
-                </div>
-
-                <div className="matrix-chat-thread">
-                  <div className="matrix-chat-bubble is-client">
-                    <small>Cliente · 09:41</small>
-                    Oi! Vocês atendem convênio Unimed?
-                  </div>
-
-                  <div className="matrix-chat-bubble is-ai">
-                    <small>
-                      <Bot size={12} /> Atendimento inteligente · agora
-                    </small>
-                    Sim, atendemos Unimed e mais 12 convênios. Quer que eu veja horários para esta semana?
-                    <span className="matrix-chat-source">
-                      <Check size={11} /> Resposta baseada nos documentos da clínica
-                    </span>
-                  </div>
-
-                  <div className="matrix-chat-handoff">
-                    <Headphones size={16} />
-                    <div>
-                      <strong>Ana, da sua equipe, assumiu</strong>
-                      <span>Com o histórico completo — o cliente não repete nada</span>
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
-
-              <motion.div
-                style={{ y: reduced ? 0 : heroSecondaryCardY }}
-                className="matrix-hero-float-note"
-              >
-                <Lock size={14} className="text-[#0284C7]" />
-                <span>Dados separados por empresa · LGPD</span>
-              </motion.div>
+            <div className="cd-trust">
+              <ShieldCheck size={16} aria-hidden="true" />
+              <span>Isolamento por tenant_id · LGPD · API &amp; Webhooks</span>
             </div>
           </div>
 
           <a className="matrix-scroll" href="#como-funciona">
-            <span>Veja como funciona</span>
+            <span>Role para explorar</span>
             <span className="matrix-scroll-line" aria-hidden="true" />
           </a>
         </section>
@@ -581,7 +556,7 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
           <div className="matrix-white-label lg:grid lg:grid-cols-12 lg:items-center lg:gap-14">
             <div className="lg:col-span-5">
               <RevealText>
-                <p className="cd-site-kicker tracking-[0.25em]">Sua marca, do começo ao fim</p>
+                <p className="cd-site-kicker tracking-[0.25em]">White-Label · marca própria</p>
                 <h2 className="font-serif text-[#0B1F3A] leading-[0.95] tracking-tight">
                   Seu ambiente.
                   <br />
@@ -589,7 +564,9 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
                 </h2>
               </RevealText>
               <p className="mt-4 text-[15px] leading-relaxed text-[#475E7A]">
-                Quem entra pelo seu endereço vê a sua empresa — não a nossa. Logo, cores, saudação e o jeito de falar são seus. A tecnologia fica nos bastidores: é o que o mercado chama de white-label.
+                Quem entra pelo seu endereço vê a sua empresa — não a nossa. É o mesmo modelo
+                white-label que roda operações como a Vitazza: logo, cores, saudação e domínio
+                próprios, com a tecnologia nos bastidores.
               </p>
 
               <div className="matrix-identity mt-6">
@@ -603,7 +580,7 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
                 </span>
                 <span>
                   <Lock size={16} aria-hidden="true" />
-                  <span>Acesso separado para a sua equipe em {activeTenant.slug}</span>
+                  <span>Acesso separado para a sua equipe</span>
                 </span>
               </div>
 
@@ -652,11 +629,54 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
                     {activeTenant.badge}
                   </span>
                 </div>
-                <div className="matrix-tenant-bar" style={{ backgroundColor: activeTenant.surface }}>
-                  <strong>{activeTenant.name}</strong>
-                  <span>Acesso da sua equipe · {activeTenant.slug}</span>
+
+                <div className="rounded-2xl border border-[#D6E2F0] bg-white p-5 sm:p-6">
+                  <div className="flex items-center gap-3">
+                    <span
+                      className="grid h-11 w-11 flex-none place-items-center rounded-xl text-sm font-bold text-white"
+                      style={{ backgroundColor: activeTenant.accent }}
+                      aria-hidden="true"
+                    >
+                      {activeTenant.name.split(' ').map(word => word[0]).slice(0, 2).join('')}
+                    </span>
+                    <div className="min-w-0">
+                      <strong className="block truncate text-sm text-[#0B1F3A]">{activeTenant.name}</strong>
+                      <span className="text-[11px] text-[#475E7A]">Atendimento online · resposta na hora</span>
+                    </div>
+                    <span
+                      className="ml-auto flex-none rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em]"
+                      style={{ backgroundColor: activeTenant.surface, color: activeTenant.accent }}
+                    >
+                      Sua marca
+                    </span>
+                  </div>
+
+                  <div className="mt-4 rounded-2xl px-4 py-3.5" style={{ backgroundColor: activeTenant.surface }}>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.18em]" style={{ color: activeTenant.accent }}>
+                      Saudação da empresa
+                    </p>
+                    <p className="mt-1 text-sm leading-relaxed text-[#0B1F3A]">“Olá! Como posso ajudar hoje?”</p>
+                  </div>
+
+                  <ul className="mt-4 grid gap-2.5 text-xs text-[#475E7A]">
+                    <li className="flex items-start gap-2">
+                      <Check size={14} className="mt-0.5 flex-none text-[#1D4ED8]" aria-hidden="true" />
+                      <span>Logo, cores e saudação da sua empresa</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check size={14} className="mt-0.5 flex-none text-[#1D4ED8]" aria-hidden="true" />
+                      <span>O cliente não vê a marca Circle em lugar nenhum</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check size={14} className="mt-0.5 flex-none text-[#1D4ED8]" aria-hidden="true" />
+                      <span>Acesso separado para a sua equipe</span>
+                    </li>
+                  </ul>
+
+                  <p className="mt-4 border-t border-[#D6E2F0] pt-3 text-[11px] leading-relaxed text-[#475E7A]">
+                    Troque a empresa de exemplo e veja a identidade mudar na hora — é assim que o seu cliente vê.
+                  </p>
                 </div>
-                <LandingDemo mockup={mockup} tenantName={activeTenant.name} accentColor={activeTenant.accent} />
               </div>
             </div>
           </div>
@@ -666,11 +686,11 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
         <section id="planos" className="cd-site-section" tabIndex={-1}>
           <div className="cd-section-heading flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between" data-reveal>
             <div>
-              <p className="cd-site-kicker tracking-[0.25em]">Planos para cada momento</p>
+              <p className="cd-site-kicker tracking-[0.25em]">Planos · implantação assistida</p>
               <h2 className="font-serif text-[#0B1F3A] leading-[0.95] tracking-tight">Comece do seu jeito.</h2>
             </div>
             <p className="max-w-md text-[15px] leading-relaxed text-[#475E7A]">
-              Preço mensal claro, sem taxa escondida. Você começa com o que precisa hoje e cresce quando quiser — sempre com um ambiente só seu.
+              Preço mensal claro, sem taxa escondida. Todos os planos já incluem o chat com a sua marca e a passagem para uma pessoa quando o cliente precisa. Você cresce quando quiser.
             </p>
           </div>
 
@@ -721,7 +741,7 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
               ))
             ) : (
               <p role="status" className="text-sm text-[#475E7A]">
-                Os planos ainda não estão publicados. Solicite uma demonstração para conversar com nossa equipe.
+                Os planos ainda não estão publicados. Solicite uma implantação para conversar com nossa equipe.
               </p>
             )}
           </div>
@@ -796,7 +816,7 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
           )}
 
           <div id="creditos-extras" className="mt-10 rounded-3xl border border-[#D6E2F0] bg-[#F6F9FC] p-6 sm:p-8">
-            <p className="cd-site-kicker tracking-[0.25em]">Se a IA responder muito</p>
+            <p className="cd-site-kicker tracking-[0.25em]">Sem susto no fim do mês</p>
             <h3 className="mt-2 font-serif text-3xl font-normal tracking-tight text-[#0B1F3A]">
               Recargas de IA que não expiram
             </h3>
@@ -847,12 +867,12 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
         <section id="implantacao" className="cd-site-section matrix-lead-section" tabIndex={-1}>
           <div className="grid gap-10 rounded-3xl border border-[#D6E2F0] bg-[#EBF2FA]/75 p-6 sm:p-10 lg:grid-cols-12 lg:items-center lg:gap-12">
             <div className="lg:col-span-5">
-              <p className="cd-site-kicker tracking-[0.25em]">A gente monta com você</p>
+              <p className="cd-site-kicker tracking-[0.25em]">Implantação assistida</p>
               <h2 className="mt-3 font-serif text-4xl font-normal leading-[0.95] tracking-tight text-[#0B1F3A] sm:text-5xl">
                 Pronto para atender com a sua marca?
               </h2>
               <p className="mt-4 text-[15px] leading-relaxed text-[#475E7A]">
-                Preencha os dados e nosso time entra em contato para configurar tudo com você: o ambiente, o chat no site, o WhatsApp e o treinamento da IA.
+                Preencha os dados e nosso time configura tudo com você — sem você precisar entender de tecnologia: o ambiente, o chat no site, o WhatsApp e o treinamento da IA.
               </p>
               <ul className="mt-6 grid gap-2.5 text-sm text-[#0B1F3A]">
                 <li className="flex items-center gap-2.5">
@@ -891,9 +911,9 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
       {/* FOOTER IMERSIVO */}
       <footer className="cd-site-footer">
         <div className="matrix-footer-cta text-center">
-          <p className="cd-site-kicker tracking-[0.25em]">Studios Circle</p>
+          <p className="cd-site-kicker tracking-[0.25em]">Studios Circle · plataforma matriz</p>
           <h2 className="font-serif text-[#0B1F3A] leading-[0.95] tracking-tight">Vamos colocar o seu atendimento no ar?</h2>
-          <MagneticButton onClick={() => openLead()}>Solicitar demonstração</MagneticButton>
+          <MagneticButton onClick={() => openLead()}>Solicitar implantação</MagneticButton>
         </div>
         <div className="cd-footer-inner">
           <div className="cd-footer-brand" data-reveal>
@@ -916,9 +936,9 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
           <nav aria-label="Acessos" data-reveal>
             <strong>Acessos</strong>
             <a href="/login">Entrar na plataforma</a>
-            <a href="/widget">Widget de atendimento</a>
+            <a href="/widget">Testar o chat ao vivo</a>
             <button type="button" onClick={() => openLead()}>
-              Solicitar demonstração
+              Solicitar implantação
             </button>
           </nav>
           <div className="cd-footer-bottom" data-reveal>
@@ -943,7 +963,7 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
             </p>
           }
         >
-          <Modal className="cd-lead-dialog" label="Solicitar demonstração" onClose={closeModal}>
+          <Modal className="cd-lead-dialog" label="Solicitar implantação" onClose={closeModal}>
             <LeadCaptureForm
               orderedPlans={orderedPlans}
               selectedPlanSlug={selectedPlanSlug}

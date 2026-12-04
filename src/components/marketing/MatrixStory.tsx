@@ -13,66 +13,66 @@ import { RevealText } from '../motion/RevealText';
 const storySteps = [
   {
     code: '01',
-    kicker: 'A conversa chega',
+    kicker: 'Captação omnichannel',
     title: 'Do site ou do WhatsApp — no mesmo lugar.',
     description:
-      'Um balão de conversa aparece no seu site com a sua marca, sem trocar nada. O WhatsApp oficial da empresa cai na mesma caixa de entrada. Nenhuma mensagem fica perdida entre canais.',
-    tags: ['Chat no site', 'WhatsApp oficial', 'Uma caixa de entrada só'],
+      'O widget do site e o WhatsApp Cloud API caem na mesma caixa de entrada, com a sua marca e sem trocar o seu site. Nenhuma mensagem fica perdida entre canais.',
+    tags: ['Widget no site', 'WhatsApp Cloud API', 'Uma caixa de entrada'],
     icon: MessageSquare,
     previewTitle: 'Toda mensagem em um só lugar',
-    previewMeta: 'Site + WhatsApp',
+    previewMeta: 'Site + WhatsApp Cloud API',
     previewRows: [
-      { label: 'Chat no site', value: 'Sem mexer no seu site' },
-      { label: 'WhatsApp', value: 'Número oficial, sem bloqueio' },
+      { label: 'Canais', value: 'Widget + WhatsApp Cloud API' },
+      { label: 'Site', value: 'Sem trocar o seu site' },
       { label: 'Organização', value: 'Já vai para o time certo' },
     ],
   },
   {
     code: '02',
-    kicker: 'A IA responde',
+    kicker: 'IA + RAG · créditos por tenant',
     title: 'Ela sabe só o que é seu. E não inventa.',
     description:
-      'A IA é treinada com os seus documentos e o seu catálogo. Responde dúvidas repetidas em segundos, 24 horas por dia. Quando não encontra a resposta, ela não chuta: chama uma pessoa.',
-    tags: ['Resposta na hora', 'Treinada nos seus arquivos', 'Sem invenção'],
+      'A IA responde com base nos seus documentos e no seu catálogo (RAG), 24 horas por dia, com créditos controlados por tenant. Quando não encontra a resposta, não chuta: chama uma pessoa.',
+    tags: ['RAG', 'Créditos por tenant', 'Sem invenção'],
     icon: Bot,
     previewTitle: 'IA treinada com o seu conteúdo',
-    previewMeta: '24 horas por dia',
+    previewMeta: 'RAG · 24 horas por dia',
     previewRows: [
-      { label: 'O que ela sabe', value: 'Seus documentos e produtos' },
-      { label: 'Se não souber', value: 'Não inventa: chama uma pessoa' },
-      { label: 'Quanto custa', value: 'Cota mensal + recargas sem prazo' },
+      { label: 'Base', value: 'Seus documentos e produtos' },
+      { label: 'Custo', value: 'Créditos por tenant' },
+      { label: 'Se não souber', value: 'Fallback humano na hora' },
     ],
   },
   {
     code: '03',
-    kicker: 'Uma pessoa assume',
+    kicker: 'Central Humana · handoff imediato',
     title: 'Quando precisa, gente de verdade entra.',
     description:
-      'Reclamação, caso delicado ou pedido de especialista: a conversa vai direto para o seu time, com tudo o que já foi falado. O cliente não repete a história e ninguém começa do zero.',
-    tags: ['Sem repetir a história', 'Time certo', 'Atendimento contínuo'],
+      'Reclamação, caso delicado ou pedido de especialista: handoff imediato para a Central Humana, com todo o histórico e as notas internas. O cliente não repete a história e ninguém começa do zero.',
+    tags: ['Handoff imediato', 'Histórico completo', 'Notas internas'],
     icon: Headphones,
     previewTitle: 'A conversa chega completa para o time',
     previewMeta: 'Sem repetir nada',
     previewRows: [
-      { label: 'O que a pessoa vê', value: 'Tudo o que já foi falado' },
-      { label: 'Quem atende', value: 'O setor certo, na fila certa' },
+      { label: 'Passagem', value: 'Handoff imediato' },
+      { label: 'Contexto', value: 'Histórico + notas internas' },
       { label: 'Depois', value: 'A IA volta quando fizer sentido' },
     ],
   },
   {
     code: '04',
-    kicker: 'Tudo registrado',
+    kicker: 'Governança · LGPD · API & Webhooks',
     title: 'Seguro do começo ao fim.',
     description:
-      'Cada empresa vê apenas os próprios dados. O acesso é por perfil, todo atendimento fica registrado e a operação segue a LGPD. Se precisar, a sua equipe técnica integra com os sistemas que você já usa.',
-    tags: ['Dados separados', 'Histórico de tudo', 'LGPD'],
+      'Cada empresa isolada por tenant_id, com auditoria, LGPD e acesso por perfil. Para o time técnico, API e Webhooks conectam os sistemas que você já usa.',
+    tags: ['Isolamento por tenant_id', 'Auditoria e LGPD', 'API & Webhooks'],
     icon: ShieldCheck,
     previewTitle: 'Segurança que você consegue mostrar',
-    previewMeta: 'Conformidade LGPD',
+    previewMeta: 'Governança e auditoria',
     previewRows: [
-      { label: 'Dados', value: 'Cada empresa vê só o que é dela' },
-      { label: 'Privacidade', value: 'Exclusão e histórico completos' },
-      { label: 'Sistemas', value: 'CRM, ERP e outros via API' },
+      { label: 'Isolamento', value: 'tenant_id por empresa' },
+      { label: 'Conformidade', value: 'LGPD + auditoria' },
+      { label: 'Integração', value: 'API & Webhooks' },
     ],
   },
 ] as const;
@@ -98,7 +98,7 @@ export function MatrixStory() {
       <div ref={ref} className="matrix-story-grid lg:grid lg:grid-cols-12 lg:items-start lg:gap-14">
         <div className={reduced ? 'matrix-story-sticky lg:col-span-5' : 'matrix-story-sticky lg:sticky lg:top-28 lg:col-span-5'}>
           <RevealText>
-            <p className="cd-site-kicker tracking-[0.25em]">Como funciona</p>
+            <p className="cd-site-kicker tracking-[0.25em]">Como funciona · quatro etapas</p>
             <h2 className="font-serif text-[#0B1F3A] leading-[0.95] tracking-tight">
               Do primeiro oi
               <br /> à <em className="italic font-normal text-[#1D4ED8]">conversa resolvida.</em>
@@ -158,7 +158,7 @@ export function MatrixStory() {
                       <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#1D4ED8]">
                         {active.previewMeta}
                       </span>
-                      <h3 className="mt-1 font-sans text-base font-bold tracking-tight text-[#0B1F3A]">
+                      <h3 className="mt-1 font-serif text-2xl leading-[1.05] tracking-tight text-[#0B1F3A]">
                         {active.previewTitle}
                       </h3>
                     </div>
@@ -193,31 +193,22 @@ export function MatrixStory() {
               <li
                 key={step.code}
                 data-active={isCurrent}
-                className={`matrix-story-step rounded-2xl border px-6 py-7 transition-colors duration-300 ${
-                  isCurrent
-                    ? 'border-[#1D4ED8]/35 bg-white shadow-[0_18px_42px_rgba(11,31,58,0.05)]'
-                    : 'border-[#D6E2F0] bg-[#F6F9FC]/70'
-                }`}
+                className={`matrix-story-step${isCurrent ? ' is-current' : ''}`}
               >
                 <RevealText>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="matrix-story-step-head">
                     <span className="cd-site-kicker tracking-[0.25em]">
                       Etapa {step.code} · {step.kicker}
                     </span>
-                    <span className="font-serif text-4xl leading-none tracking-tight text-[#1D4ED8]/80">
+                    <span className="matrix-story-step-number" aria-hidden="true">
                       {step.code}
                     </span>
                   </div>
-                  <h3 className="mt-3 font-serif text-[#0B1F3A] leading-[0.98] tracking-tight">
-                    {step.title}
-                  </h3>
-                  <p className="mt-3 text-[15px] leading-relaxed text-[#475E7A]">{step.description}</p>
-                  <div className="mt-5 flex flex-wrap gap-2">
+                  <h3>{step.title}</h3>
+                  <p>{step.description}</p>
+                  <div className="matrix-story-tags">
                     {step.tags.map(tag => (
-                      <span
-                        key={tag}
-                        className="rounded-full border border-[#D6E2F0] bg-[#EBF2FA]/75 px-3 py-1 text-[11px] font-semibold text-[#0B1F3A]"
-                      >
+                      <span key={tag} className="matrix-story-tag">
                         {tag}
                       </span>
                     ))}

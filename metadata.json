@@ -1,6 +1,6 @@
 {
   "name": "Circle Atendimento",
-  "description": "Plataforma omnichannel by Studios Circle com IA, chat no site, WhatsApp e atendimento humano.",
+  "description": "Atendimento com IA no site e no WhatsApp, 24h, com a marca da sua empresa. Quando precisa, a sua equipe assume a conversa inteira.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_OPENAI_API"]
 }
