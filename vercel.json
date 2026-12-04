@@ -27,6 +27,7 @@
     { "source": "/login/:company", "destination": "/index.html" },
     { "source": "/tenant-login", "destination": "/index.html" },
     { "source": "/site", "destination": "/index.html" },
+    { "source": "/experiencia", "destination": "/index.html" },
     { "source": "/master", "destination": "/index.html" },
     { "source": "/dev", "destination": "/index.html" },
     { "source": "/widget", "destination": "/index.html" }
