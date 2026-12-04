@@ -14,9 +14,9 @@ const timeFormat = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '
 import { useEntrance, useViewportEntrance } from '../../animations';
 
 export function WidgetSimulator({ embedded = false, compact = false }: { embedded?: boolean; compact?: boolean }) {
-  const { brand } = useBrand();
+  const { brand, widgetConfig } = useBrand();
   const logo = brand.logoUrl || (brand.slug === 'vitazza' ? symbol : undefined);
-  const [config, setConfig] = useState<Awaited<ReturnType<typeof api.getWidgetConfig>>>();
+  const [config, setConfig] = useState(widgetConfig);
   const [session, setSession] = useState<{ conversation: WidgetCase; token?: string }>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [pendingMessage, setPendingMessage] = useState<{ content: string; createdAt: string }>();
@@ -41,7 +41,7 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
 
   useEffect(() => {
     let current = true;
-    api.getWidgetConfig().then(next => {
+    if (!widgetConfig) api.getWidgetConfig().then(next => {
       if (current) setConfig(next);
     }).catch(err => {
       if (current) setError(err instanceof Error ? err.message : String(err));
@@ -60,7 +60,7 @@ export function WidgetSimulator({ embedded = false, compact = false }: { embedde
       finally { if (current) setRestoring(false); }
     })();
     return () => { current = false; };
-  }, [embedded,brand.id]);
+  }, [embedded,brand.id,widgetConfig]);
 
   useEffect(() => {
     if (!id || busy) return;

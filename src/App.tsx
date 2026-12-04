@@ -33,13 +33,12 @@ const BACKGROUND_REFRESH_MS = 30_000;
 
 export default function App() {
   const shell = useRef<HTMLDivElement>(null);
-  const { brand } = useBrand();
+  const { brand, initialSession } = useBrand();
   const master = ['/master','/dev'].includes(location.pathname.replace(/\/$/,''));
   const [requestedView, setView] = useState<NavView>('inbox');
   const [user, setUser] = useState<User | null>();
   const [users, setUsers] = useState<User[]>([]);
   const [waiting, setWaiting] = useState<number>();
-  const [pollMs, setPollMs] = useState(5000);
   const [aiStatus, setAIStatus] = useState(checkingAI);
   const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -55,36 +54,33 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    api.me().then(profile => { if (active) setUser(profile); }).catch(err => {
+    const session = sessionCheck === 0 && initialSession ? initialSession : api.me();
+    session.then(profile => { if (active) setUser(profile); }).catch(err => {
       if (!active) return;
       if (err instanceof ApiError && err.status === 401) setUser(null);
       else setSessionError('Não foi possível verificar sua sessão. Tente novamente.');
     });
     return () => { active = false; };
-  }, [sessionCheck]);
-
-  useEffect(() => {
-    api.getWidgetConfig().then(data => setPollMs(data.pollMs)).catch(() => {});
-  }, []);
+  }, [initialSession, sessionCheck]);
 
   useEffect(() => {
     if (!userId || master) return;
     let current = true;
     let inFlight = false;
     if (staffDirectoryAccess) api.getUsers().then(data => { if (current) setUsers(data); }).catch(() => {});
-    const refresh = async () => {
+    const refresh = async (checkSession = true) => {
       if (inFlight) return;
       inFlight = true;
       try {
-        const [queue, health, contract, profile] = await Promise.allSettled([
-          inboxAccess ? api.getConversations({ status: 'WAITING_FOR_HUMAN' }) : Promise.resolve(undefined),
-          api.getHealth(), api.getPlan(), api.me(),
+        const contract = api.getPlan().then(value => { if (current) setPlan(value); });
+        const [queue, health, , profile] = await Promise.allSettled([
+          inboxAccess ? api.getQueueCount() : Promise.resolve(undefined),
+          api.getHealth(), contract, checkSession ? api.me() : Promise.resolve(undefined),
         ]);
         if (!current) return;
-        if (profile.status === 'fulfilled') setUser(profile.value);
-        else if (profile.reason instanceof ApiError && profile.reason.status === 401) setUser(null);
-        if (contract.status === 'fulfilled') setPlan(contract.value);
-        if (queue.status === 'fulfilled') setWaiting(queue.value?.length);
+        if (profile.status === 'fulfilled' && profile.value) setUser(profile.value);
+        else if (profile.status === 'rejected' && profile.reason instanceof ApiError && profile.reason.status === 401) setUser(null);
+        if (queue.status === 'fulfilled') setWaiting(queue.value?.count);
         else {
           setWaiting(undefined);
         }
@@ -95,7 +91,7 @@ export default function App() {
         } else setAIStatus({ label: 'Status da IA indisponível', detail: 'Status da OpenAI indisponível', state: 'unknown' });
       } finally { inFlight = false; }
     };
-    void refresh();
+    void refresh(false);
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') void refresh();
     };
@@ -147,7 +143,7 @@ export default function App() {
   };
 
   const pages = {
-    inbox: <InboxView currentUser={user} users={users} pollMs={pollMs} />,
+    inbox: <InboxView currentUser={user} users={users} pollMs={1500} />,
     widget: <WidgetSimulator />,
     dashboard: <DashboardView />,
     knowledge: <KnowledgeView canEdit={managerAccess} />,

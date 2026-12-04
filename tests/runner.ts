@@ -920,6 +920,16 @@ async function run() {
     const complaintCase = await call<{conversation:Conversation}>('/conversations/'+complaint.conversation.id,200,
       {...staff,cookieOverride:agentCookie});
     assert.equal(complaintCase.data.conversation.department,'SAC');
+    await call('/company/departments',201,{...staff, body:{name:'Atendimento ao Cliente', customerVisible:false}});
+    const customerService = (await call<{conversation:WidgetCase;token:string}>('/widget/conversations',201,{body:data})).data;
+    widgetToken = customerService.token;
+    await call('/widget/conversations/'+customerService.conversation.id+'/messages',201,
+      {...publicWidget,body:{content:'Quero falar com um atendente humano.'}});
+    const routedToService = await call<{conversation:Conversation}>('/conversations/'+customerService.conversation.id,200,staff);
+    assert.equal(routedToService.data.conversation.department,'Atendimento ao Cliente');
+    const scopedQueueCount = await call<{count:number}>('/conversations/queue-count',200,{...staff,cookieOverride:agentCookie});
+    const scopedList = await call<Conversation[]>('/conversations?status=WAITING_FOR_HUMAN',200,{...staff,cookieOverride:agentCookie});
+    assert.equal(scopedQueueCount.data.count,scopedList.data.length);
     console.log('✓ Tenant independente por domínio, autenticação e RLS, marca do widget, limites e troca de plano');
     await call('/auth/logout',200,{ ...staff, body: {} });
     await call('/auth/me',401,staff);

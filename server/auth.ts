@@ -61,9 +61,14 @@ async function loadCurrentUser(req: Request) {
   const token = sessionToken(req);
   if (!token) return undefined;
   const hash = staffDigest(token);
-  const user = await one<User>(`SELECT ${userColumns}, true AS "isOnline" FROM staff_sessions s JOIN users u ON u.id=s.user_id
+  const result = await one<User & { refreshPresence:boolean }>(`SELECT ${userColumns}, true AS "isOnline",
+    (s.last_seen_at IS NULL OR s.last_seen_at < now()-interval '1 minute') AS "refreshPresence"
+    FROM staff_sessions s JOIN users u ON u.id=s.user_id
     WHERE s.token_hash=$1 AND s.expires_at>now() AND u.is_active`, [hash]);
-  if (user) await query('UPDATE staff_sessions SET last_seen_at=now() WHERE token_hash=$1', [hash]);
+  if (!result) return undefined;
+  const { refreshPresence, ...user } = result;
+  if (refreshPresence) await query(`UPDATE staff_sessions SET last_seen_at=now() WHERE token_hash=$1
+    AND (last_seen_at IS NULL OR last_seen_at < now()-interval '1 minute')`, [hash]);
   return user;
 }
 

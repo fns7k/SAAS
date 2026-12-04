@@ -8,7 +8,8 @@ import { TenantBrand } from './components/layout/TenantBrand';
 import { StartupScreen } from './components/layout/StartupScreen';
 import { isHostedPlatform } from '../shared/platformHosts';
 
-const App = lazy(() => import('./App'));
+const loadApp = () => import('./App');
+const App = lazy(loadApp);
 const WidgetSimulator = lazy(() => import('./components/widget/WidgetSimulator').then(module => ({ default: module.WidgetSimulator })));
 const WorkspaceLogin = lazy(() => import('./components/layout/LoginView').then(module => ({ default: module.WorkspaceLogin })));
 const LandingPage = lazy(() => import('./components/marketing/LandingPage').then(module => ({ default: module.LandingPage })));
@@ -74,6 +75,10 @@ const embedded = location.pathname === '/widget';
 const workspaceLogin = /^\/login(?:\/([^/]+))?\/?$/.exec(location.pathname);
 const marketingHost = isHostedPlatform(location.hostname);
 const marketing = location.pathname === '/site' || (marketingHost && location.pathname === '/');
+if (!embedded && !marketing && location.pathname.replace(/\/$/, '') !== '/experiencia'
+    && (!workspaceLogin || workspaceLogin[1] === 'vitazza')) {
+  void loadApp().catch(() => {});
+}
 const tenantWorkspace = <TenantBrand embedded={embedded}>
   {embedded ? <WidgetSimulator embedded /> : <App />}
 </TenantBrand>;

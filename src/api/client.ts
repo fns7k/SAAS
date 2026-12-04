@@ -96,6 +96,7 @@ export const api = {
   getCompanyPermissions: () => request<Array<{role:string; permissions:Record<string,boolean>}>>('/company/permissions'),
   saveCompanyPermissions: (role:string, permissions:Record<string,boolean>) =>
     request<{role:string;permissions:Record<string,boolean>}>('/company/permissions/'+role,write(permissions,'PUT')),
+  getQueueCount: () => request<{count:number}>('/conversations/queue-count'),
   getConversations: (params: { status?: string; channel?: string; search?: string; department?:string } = {}) =>
     request<Conversation[]>(pathWithQuery('/conversations', params)),
   getConversation: (id: string, afterId?: string) =>

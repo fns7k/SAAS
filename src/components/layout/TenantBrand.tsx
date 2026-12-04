@@ -3,9 +3,15 @@ import { api, type Branding } from '../../api/client';
 import { StartupScreen } from './StartupScreen';
 
 type Theme = 'light' | 'dark';
+type SessionRequest = ReturnType<typeof api.me>;
+type WidgetConfig = Awaited<ReturnType<typeof api.getWidgetConfig>>;
 const preferenceKey = 'circle-panel-theme';
 
-const BrandContext = createContext<{ brand: Branding; updateBrand: (brand: Branding) => void; panelTheme: Theme; togglePanelTheme: () => void } | null>(null);
+const BrandContext = createContext<{
+  brand: Branding; updateBrand: (brand: Branding) => void;
+  panelTheme: Theme; togglePanelTheme: () => void;
+  initialSession?: SessionRequest; widgetConfig?: WidgetConfig;
+} | null>(null);
 
 export function useBrand() {
   const context = useContext(BrandContext);
@@ -15,6 +21,8 @@ export function useBrand() {
 
 export function TenantBrand({ children, embedded }: { children: ReactNode; embedded: boolean }) {
   const [brand, updateBrand] = useState<Branding>();
+  const [initialSession, setInitialSession] = useState<SessionRequest>();
+  const [widgetConfig, setWidgetConfig] = useState<WidgetConfig>();
   const [panelTheme, setPanelTheme] = useState<Theme>(() => {
     try { return !embedded && sessionStorage.getItem(preferenceKey) === 'dark' ? 'dark' : 'light'; }
     catch { return 'light'; }
@@ -29,8 +37,19 @@ export function TenantBrand({ children, embedded }: { children: ReactNode; embed
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const result = embedded ? api.getWidgetConfig().then(config => config.branding) : api.getBranding();
-    result.then(updateBrand).catch((failure: Error) => setError(failure.message));
+    let current = true;
+    if (!embedded) {
+      const session = api.me();
+      void session.catch(() => {});
+      setInitialSession(session);
+    }
+    const result = embedded ? api.getWidgetConfig().then(config => {
+      if (current) setWidgetConfig(config);
+      return config.branding;
+    }) : api.getBranding();
+    result.then(value => { if (current) updateBrand(value); })
+      .catch((failure: Error) => { if (current) setError(failure.message); });
+    return () => { current = false; };
   }, [embedded]);
 
   useEffect(() => {
@@ -61,5 +80,5 @@ export function TenantBrand({ children, embedded }: { children: ReactNode; embed
   }, [theme]);
 
   if (!brand) return <StartupScreen message={error || 'Carregando atendimento…'} error={Boolean(error)} />;
-  return <BrandContext.Provider value={{brand,updateBrand,panelTheme,togglePanelTheme}}>{children}</BrandContext.Provider>;
+  return <BrandContext.Provider value={{brand,updateBrand,panelTheme,togglePanelTheme,initialSession,widgetConfig}}>{children}</BrandContext.Provider>;
 }

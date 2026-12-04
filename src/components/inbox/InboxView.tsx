@@ -116,7 +116,8 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
       } catch (err) { if (live) setListError(err instanceof Error ? err.message : String(err)); }
       finally { pending = false; if (live) setLoading(false); }
     };
-    const delay = setTimeout(load, 200);
+    const delay = search ? setTimeout(load, 200) : undefined;
+    if (!search) void load();
     const timer = setInterval(load, realtimePollMs);
     document.addEventListener('visibilitychange', load);
     return () => {

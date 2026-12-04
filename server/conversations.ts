@@ -1,5 +1,5 @@
 import { HttpError, digest } from './auth.js';
-import { audit, getAIConfig, one, query, rows, transaction } from './db.js';
+import { audit, getAIConfig, one, query, rows, tenantId, transaction, vitazzaTenantId } from './db.js';
 import { openaiService, withinBusinessHours } from './openai.js';
 import { AICreditsExhausted } from './ai-credits.js';
 import { handoffEngine, type Handoff } from './handoff.js';
@@ -99,6 +99,13 @@ export function listConversations(status?: string, channel?: string, search = ''
       c.detected_intent,c.handoff_reason,'conv-'||c.id)),lower($3))>0)
     AND ($4::text IS NULL OR c.department=$4) AND ($5::text[] IS NULL OR c.department=ANY($5))
     ORDER BY c.last_message_at DESC, c.id DESC`, [status, channel, search.trim().replace(/^#/, ''),department,assignments]);
+}
+
+export async function countWaitingConversations(actor: User) {
+  const assignments = await agentDepartments(actor);
+  const result = await one<{count:number}>(`SELECT count(*)::int AS count FROM conversations
+    WHERE status='WAITING_FOR_HUMAN' AND ($1::text[] IS NULL OR department=ANY($1))`, [assignments]);
+  return result?.count ?? 0;
 }
 
 export async function createConversation(data: {
@@ -243,10 +250,15 @@ async function handoffMessage(conversation: Conversation, handoff: Handoff, avai
   if (useSacQueue) {
     handoff = { ...handoff, department:'SAC' };
   }
-  const destination = await one<{customer_visible:boolean}>('SELECT customer_visible FROM departments WHERE name=$1', [handoff.department]);
-  if (handoff.department !== 'Atendimento Geral' && !useSacQueue && !destination?.customer_visible) {
+  if (!useSacQueue && handoff.department !== 'Atendimento Geral' && !await one(
+    'SELECT 1 FROM departments WHERE name=$1 AND customer_visible', [handoff.department])) {
     const visible = await one<{name:string}>('SELECT name FROM departments WHERE customer_visible ORDER BY name LIMIT 1');
     handoff = { ...handoff, department: visible?.name ?? 'Atendimento Geral' };
+  }
+  if (handoff.department === 'Atendimento Geral' && tenantId() === vitazzaTenantId && await one(
+    'SELECT 1 FROM departments WHERE name=$1 AND (customer_visible OR $2::boolean)',
+    ['Atendimento ao Cliente', Boolean((await getPlan())?.internalDepartments)])) {
+    handoff = { ...handoff, department: 'Atendimento ao Cliente' };
   }
   await enqueueHuman(conversation.id, handoff, available);
   if (conversation.channel === 'WHATSAPP') {

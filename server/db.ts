@@ -54,10 +54,10 @@ export async function transaction<T>(work: () => Promise<T>): Promise<T> {
     await connection.query('BEGIN');
     const scope = tenantId();
     if (scope) {
-      await connection.query('SET LOCAL statement_timeout = 15000');
-      await connection.query('SET LOCAL idle_in_transaction_session_timeout = 35000');
-      await connection.query('SET LOCAL ROLE vitazza_runtime');
-      await connection.query("SELECT set_config('vitazza.tenant_id',$1,true)", [scope]);
+      await connection.query(`SELECT set_config('statement_timeout','15000',true),
+        set_config('idle_in_transaction_session_timeout','35000',true),
+        set_config('vitazza.tenant_id',$1,true),
+        set_config('role','vitazza_runtime',true)`, [scope]);
     }
     const result = await clients.run(connection, work);
     await connection.query('COMMIT');
