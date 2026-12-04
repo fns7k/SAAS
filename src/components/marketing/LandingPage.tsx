@@ -1,6 +1,5 @@
-﻿import { useEffect, useRef, useState, type FormEvent } from 'react';
+﻿import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, ArrowUp, Check, ChevronDown, Globe2, LoaderCircle, Menu, MessageSquare, ShieldCheck, Sparkles, X } from 'lucide-react';
-import { Modal } from '../layout/Modal';
 import { LandingDemo } from './LandingDemo';
 import { SmoothScroll } from '../motion/SmoothScroll';
 import { MagneticButton } from '../motion/MagneticButton';
@@ -13,6 +12,8 @@ import './landing.css';
 import '@fontsource/cormorant-garamond/latin-400.css';
 import '../../editorial.css';
 import './matrix.css';
+
+const Modal = lazy(() => import('../layout/Modal').then(module => ({ default: module.Modal })));
 
 type Plan = {
   id:string; slug:string; name:string; monthlyPriceCents:number; setupFeeCents?:number|null; monthlyAICredits:number;
@@ -264,7 +265,8 @@ export function LandingPage() {
       </div>
       <div className="matrix-wordmark" aria-hidden="true">CIRCLE ATENDIMENTO</div>
     </footer>
-    {modal&&<Modal className="cd-lead-dialog" label="Solicitar implantação" onClose={closeModal}><form className="cd-lead-form" data-lenis-prevent onSubmit={submit} aria-busy={busy}>
+    {modal&&<Suspense fallback={<p className="cd-lead-loading" role="status">Abrindo formulário…</p>}>
+      <Modal className="cd-lead-dialog" label="Solicitar implantação" onClose={closeModal}><form className="cd-lead-form" data-lenis-prevent onSubmit={submit} aria-busy={busy}>
       <button type="button" className="cd-close" onClick={closeModal} aria-label="Fechar"><X size={20} aria-hidden="true" /></button>
       {sent ? <div className="cd-lead-success" data-reveal role="status" aria-live="polite"><Sparkles size={30} aria-hidden="true"/><h2>Recebemos seu interesse!</h2><p>Nosso time entrará em contato.</p><button className="cd-button" type="button" onClick={closeModal}>Fechar</button></div> :
         <><p className="cd-site-kicker">Fale com nosso time</p><h2>Solicitar implantação</h2>
@@ -280,6 +282,7 @@ export function LandingPage() {
           <textarea name="message" aria-label="Conte sobre sua operação" placeholder="Conte sobre sua operação" rows={3} maxLength={4000}/>
           <button className="cd-button" type="submit" disabled={busy}>{busy?<LoaderCircle className="cd-spinner" size={16} aria-hidden="true"/>:<ArrowRight size={16} aria-hidden="true" />}{busy?'Enviando...':'Enviar solicitação'}</button>
         </>}
-    </form></Modal>}
+    </form></Modal>
+    </Suspense>}
   </div>;
 }

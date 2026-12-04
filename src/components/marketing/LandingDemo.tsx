@@ -1,6 +1,5 @@
-﻿import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+﻿import { useState, type RefObject } from 'react';
 import { Bot, MessageSquare, Send, Users } from 'lucide-react';
-import { gsap } from 'gsap';
 
 const examples = [
   {
@@ -24,27 +23,8 @@ type ExampleId = (typeof examples)[number]['id'];
 
 export function LandingDemo({ mockup }: { mockup: RefObject<HTMLDivElement | null> }) {
   const [selected, setSelected] = useState<ExampleId>();
-  const panel = useRef<HTMLDivElement>(null);
   const example = examples.find(item => item.id === selected) ?? examples[0];
   const ResponseIcon = example.id === 'equipe' ? Users : Bot;
-
-  useLayoutEffect(() => {
-    const element = panel.current;
-    if (!selected || !element) return;
-    const media = gsap.matchMedia();
-    media.add('(prefers-reduced-motion: no-preference)', () => {
-      const select = gsap.utils.selector(element);
-      const timeline = gsap.timeline({defaults: {ease: 'power3.out', clearProps: 'opacity,transform'}});
-      timeline.from(select('.cd-demo-status'), {opacity: 0, duration: 0.22}, 0)
-        .from(select('.cd-demo-question'), {opacity: 0, x: -14, duration: 0.34}, 0.05);
-      if (selected === 'whatsapp') {
-        timeline.from(select('.cd-chat-card'), {opacity: 0, scale: 0.88, duration: 0.44, ease: 'back.out(1.6)'}, 0.18);
-      } else {
-        timeline.from(select('.cd-chat-card'), {opacity: 0, x: 18, duration: 0.42}, 0.18);
-      }
-    });
-    return () => media.revert();
-  }, [selected]);
 
   return <div className="cd-hero-scene" id="demonstracao" tabIndex={-1}>
     <div className="cd-scene-halo" aria-hidden="true" />
@@ -59,8 +39,8 @@ export function LandingDemo({ mockup }: { mockup: RefObject<HTMLDivElement | nul
             <Icon size={14} aria-hidden="true"/>{label}
           </button>)}
         </div>
-        <div className="cd-demo-panel" ref={panel} aria-live="polite" aria-atomic="true">
-          <div key={example.id}>
+        <div className="cd-demo-panel" aria-live="polite" aria-atomic="true">
+          <div key={example.id} className={selected ? 'cd-demo-transition' : undefined}>
             <div className="cd-demo-status"><span aria-hidden="true"/>{example.status}</div>
             <div className="cd-demo-question">{example.question}</div>
             <div className="cd-chat-card"><ResponseIcon size={17} aria-hidden="true"/><span>{example.answer}</span></div>

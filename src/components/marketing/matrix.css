@@ -142,3 +142,12 @@ body:has(.cd-matrix) { overflow-x: hidden; }
   to { opacity: 1; transform: translateY(0); }
 }
 @media (prefers-reduced-motion: reduce) { .matrix-story-visual { position: relative; top: auto; } }
+.cd-lead-loading {
+  position: fixed; z-index: 30; inset: auto 1rem 1rem auto;
+  padding: .65rem 1rem; background: white; border: 1px solid var(--cd-line);
+  border-radius: .7rem; box-shadow: 0 6px 18px #15264921;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cd-demo-transition .cd-demo-question { animation: matrix-mobile-enter .22s ease-out both; }
+  .cd-demo-transition .cd-chat-card { animation: matrix-mobile-enter .27s .05s ease-out both; }
+}

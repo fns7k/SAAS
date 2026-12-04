@@ -699,10 +699,13 @@ apiRouter.get('/conversations', route(async (req, res) => {
   const actor = await conversationActor(req);
   const filters = z.object({ status: z.union([statuses,z.enum(['OPEN','DONE'])]).optional(), department:trim(100).optional(),
     channel: channel.optional(), search: z.string().max(255).optional() }).parse(req.query);
-  const assignments = await conversations.agentDepartments(actor);
-  const scoped = await conversations.listConversations(filters.status, filters.channel, filters.search, filters.department, assignments);
-  const sensitive = await can(actor,'contacts.read_sensitive');
-  res.json(scoped.map(item => redactConversation(item, sensitive)));
+  const list = await transaction(async () => {
+    const assignments = await conversations.agentDepartments(actor);
+    const scoped = await conversations.listConversations(filters.status, filters.channel, filters.search, filters.department, assignments);
+    const sensitive = await can(actor,'contacts.read_sensitive');
+    return scoped.map(item => redactConversation(item, sensitive));
+  });
+  res.json(list);
 }));
 apiRouter.get('/conversations/queue-count', route(async (req, res) => {
   res.json({ count:await conversations.countWaitingConversations(await conversationActor(req)) });
@@ -714,14 +717,22 @@ apiRouter.get('/conversations/transfer-queues', route(async (req, res) => {
 apiRouter.get('/conversations/:id', route(async (req, res) => {
   const actor = await conversationActor(req);
   const id = req.params.id;
-  const conversation = await conversations.getConversation(id);
-  await conversations.requireDepartment(actor,conversation.department);
-  const sensitive = await can(actor,'contacts.read_sensitive');
-  const canReadNotes = await can(actor, 'notes.read');
   const after = typeof req.query.after === 'string' ? req.query.after : undefined;
-  if (!canReadNotes && !after) await audit('SENSITIVE_ACCESS_REDACTED', 'CONVERSATION', actor, id, { fields: ['internalNotes', 'internalMessages'] });
-  res.json({ conversation: redactConversation(conversation,sensitive), messages: await conversations.getMessagesAfter(id, canReadNotes, after),
-    internalNotes: canReadNotes ? await conversations.getNotes(id) : [] });
+  const detail = await transaction(async () => {
+    const conversation = await conversations.getConversation(id);
+    await conversations.requireDepartment(actor,conversation.department);
+    const permissions = await one<{ contact:boolean; notes:boolean }>(`SELECT
+      (permissions->>'contacts.read_sensitive')::boolean AS contact,
+      (permissions->>'notes.read')::boolean AS notes FROM company_roles WHERE role=$1`, [actor.role]);
+    const canReadNotes = Boolean(permissions?.notes);
+    if (!canReadNotes && !after) await audit('SENSITIVE_ACCESS_REDACTED', 'CONVERSATION', actor, id, { fields: ['internalNotes', 'internalMessages'] });
+    return {
+      conversation: redactConversation(conversation, Boolean(permissions?.contact)),
+      messages: await conversations.getMessagesAfter(id, canReadNotes, after),
+      internalNotes: canReadNotes ? await conversations.getNotes(id) : [],
+    };
+  });
+  res.json(detail);
 }));
 apiRouter.delete('/conversations/:id', route(async (req, res) => {
   const actor = await requirePlatform(req, 'platform.tenants.manage');
@@ -764,16 +775,19 @@ apiRouter.post('/conversations/:id/transfer', route(async (req, res) => {
 }));
 
 apiRouter.get('/widget/config', route(async (_req, res) => {
-  const branding = await getBranding();
-  const enabled = await channelEnabled('widget');
-  const welcome = await rows<{message_key:string;content:string}>(`SELECT message_key,content FROM company_messages
-    WHERE enabled AND message_key IN ('presentation','start') AND btrim(content)<>''`);
-  res.set('Access-Control-Allow-Origin','*').json({
-    enabled, consentVersion: consentVersion(), privacyUrl: branding.privacyUrl ?? legacyEnv('WIDGET_PRIVACY_URL'),
-    welcome:Object.fromEntries(welcome.map(({message_key,content})=>[message_key,content])),
-    departments:enabled ? await rows("SELECT id,name FROM departments WHERE customer_visible AND coalesce(settings->>'visibleInMenu','true')<>'false' ORDER BY name") : [],
-    branding, pollMs: Math.max(1500, Math.min(60000, Number(process.env.POLL_INTERVAL_MS) || 5000)),
+  const config = await transaction(async () => {
+    const branding = await getBranding();
+    const enabled = await channelEnabled('widget');
+    const welcome = await rows<{message_key:string;content:string}>(`SELECT message_key,content FROM company_messages
+      WHERE enabled AND message_key IN ('presentation','start') AND btrim(content)<>''`);
+    return {
+      enabled, consentVersion: consentVersion(), privacyUrl: branding.privacyUrl ?? legacyEnv('WIDGET_PRIVACY_URL'),
+      welcome:Object.fromEntries(welcome.map(({message_key,content})=>[message_key,content])),
+      departments:enabled ? await rows("SELECT id,name FROM departments WHERE customer_visible AND coalesce(settings->>'visibleInMenu','true')<>'false' ORDER BY name") : [],
+      branding, pollMs: Math.max(1500, Math.min(60000, Number(process.env.POLL_INTERVAL_MS) || 5000)),
+    };
   });
+  res.set('Access-Control-Allow-Origin','*').json(config);
 }));
 apiRouter.post('/widget/conversations', widgetLimit, route(async (req, res) => {
   await requirePlanFeature('siteChat');
@@ -807,11 +821,14 @@ apiRouter.delete('/widget/session',widgetLimit,route(async (req,res) => {
 }));
 
 apiRouter.get('/widget/conversations/:id', route(async (req, res) => {
-  await requirePlanFeature('siteChat');
   const id = req.params.id;
-  await conversations.verifyWidget(id, widgetToken(req));
   const after = typeof req.query.after === 'string' ? req.query.after : undefined;
-  res.json({ conversation: widgetCase(await conversations.getConversation(id)), messages: await conversations.getMessagesAfter(id, false, after) });
+  const detail = await transaction(async () => {
+    await requirePlanFeature('siteChat');
+    await conversations.verifyWidget(id, widgetToken(req));
+    return { conversation: widgetCase(await conversations.getConversation(id)), messages: await conversations.getMessagesAfter(id, false, after) };
+  });
+  res.json(detail);
 }));
 apiRouter.post('/widget/conversations/:id/respond', widgetLimit, route(async (req, res) => {
   await requirePlanFeature('siteChat');
