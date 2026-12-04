@@ -508,6 +508,11 @@
   font-size: .71rem;
 }
 
+.vit-inbox-delete {
+  margin-bottom: .75rem;
+  color: var(--status-danger-foreground);
+}
+
 .vit-inbox-actions {
   display: flex;
   flex-wrap: wrap;

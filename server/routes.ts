@@ -723,6 +723,11 @@ apiRouter.get('/conversations/:id', route(async (req, res) => {
   res.json({ conversation: redactConversation(conversation,sensitive), messages: await conversations.getMessagesAfter(id, canReadNotes, after),
     internalNotes: canReadNotes ? await conversations.getNotes(id) : [] });
 }));
+apiRouter.delete('/conversations/:id', route(async (req, res) => {
+  const actor = await requirePlatform(req, 'platform.tenants.manage');
+  await conversations.deleteConversation(req.params.id, actor);
+  res.json({ success: true });
+}));
 apiRouter.post('/conversations/internal',route(async (req,res) => {
   const actor = await conversationActor(req);
   await requirePlanFeature('internalDepartments');

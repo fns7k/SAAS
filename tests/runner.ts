@@ -930,6 +930,10 @@ async function run() {
     const scopedQueueCount = await call<{count:number}>('/conversations/queue-count',200,{...staff,cookieOverride:agentCookie});
     const scopedList = await call<Conversation[]>('/conversations?status=WAITING_FOR_HUMAN',200,{...staff,cookieOverride:agentCookie});
     assert.equal(scopedQueueCount.data.count,scopedList.data.length);
+    const deleteCase = '/conversations/'+complaint.conversation.id;
+    await call(deleteCase,403,{...staff,cookieOverride:agentCookie,method:'DELETE'});
+    await call(deleteCase,200,{...staff,method:'DELETE'});
+    await call(deleteCase,404,staff);
     console.log('✓ Tenant independente por domínio, autenticação e RLS, marca do widget, limites e troca de plano');
     await call('/auth/logout',200,{ ...staff, body: {} });
     await call('/auth/me',401,staff);

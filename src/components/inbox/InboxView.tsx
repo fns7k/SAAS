@@ -193,6 +193,23 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
     void run(() => action(new FormData(form)), form);
   }
 
+  async function removeConversation(item: Conversation) {
+    if (busy || !window.confirm(`Excluir a conversa de ${item.contactName}? O histórico e as notas internas serão apagados permanentemente.`)) return;
+    setBusy(true);
+    setActionError('');
+    try {
+      await api.deleteConversation(item.id);
+      setList(previous => previous.filter(entry => entry.id !== item.id));
+      setSelected(previous => previous === item.id ? '' : previous);
+      setDetail(previous => previous?.conversation.id === item.id ? undefined : previous);
+      setRefresh(previous => previous + 1);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Não foi possível excluir a conversa.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const c = active?.conversation;
   const writable = currentUser.role !== 'AUDITOR';
   const ongoing = c && !['RESOLVED','CLOSED'].includes(c.status);
@@ -363,6 +380,8 @@ export function InboxView({ currentUser, users, pollMs }: { currentUser: User; u
                     {c.contactEmail || 'E-mail não informado'}
                   </span>}</div>
               </div>
+              {currentUser.platformAdmin && <button type="button" className="vit-inbox-secondary vit-inbox-delete"
+                disabled={busy} onClick={() => void removeConversation(c)}>Excluir conversa</button>}
               <div className="vit-inbox-case-group">
                 <h4><UserRound size={14} /> Contato</h4>
                 <dl>

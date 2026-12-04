@@ -41,6 +41,15 @@ export async function getConversation(id: string, lock = false) {
   return conversation;
 }
 
+export async function deleteConversation(id: string, actor: User) {
+  const caseId = conversationId(id);
+  await transaction(async () => {
+    const result = await query('DELETE FROM conversations WHERE id=$1 AND tenant_id=active_tenant_id()', [caseId]);
+    if (!result.rowCount) throw new HttpError(404, 'Conversa não encontrada.');
+    await audit('CONVERSATION_DELETED', 'CONVERSATION', actor, id);
+  });
+}
+
 export async function agentDepartments(actor: User) {
   if (actor.role !== 'AGENT') return null;
   const departments = await rows<{name:string}>(`SELECT d.name FROM tenant_user_departments a
