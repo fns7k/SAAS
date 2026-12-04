@@ -25,8 +25,11 @@
     { "source": "/:file(editorial-[^/]+\\.webp)", "headers": [
       { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
     ] },
-    { "source": "/:file(studios-circle.svg|studios-circle-favicon.jpg|platform-icon.svg|favicon.ico)", "headers": [
+    { "source": "/:file(studios-circle.svg|studios-circle-favicon.jpg|platform-icon.svg)", "headers": [
       { "key": "Cache-Control", "value": "public, max-age=604800" }
+    ] },
+    { "source": "/favicon.ico", "headers": [
+      { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
     ] },
     { "source": "/widget.js", "headers": [
       { "key": "Cache-Control", "value": "public, max-age=3600" }
