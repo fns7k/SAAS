@@ -453,6 +453,46 @@ body:has(.vz-drawer[open]) { overflow: hidden; }
 @media(max-width:600px){.cd-central-login{padding:12px}.cd-central-login-card{padding:34px 24px;border-radius:18px}.cd-central-copy{margin:58px 0 24px}}
 body{overflow-x:hidden}.cd-central-login{min-height:100vh;display:grid;grid-template-columns:minmax(420px, .9fr) minmax(420px,1.1fr);gap:14px;padding:14px;background:#f8fafc;color:#0f172a;font-family:'Plus Jakarta Sans',Inter,sans-serif}.cd-central-login-card{display:flex;flex-direction:column;justify-content:space-between;padding:70px clamp(34px,7vw,100px);border:1px solid #e2e8f0;border-radius:28px;background:#fff;box-shadow:0 20px 60px #0f172a0a}.cd-central-brand{display:flex;align-items:center;gap:10px}.cd-central-brand>span{display:grid;place-items:center;width:31px;height:31px;border-radius:9px;background:#2563eb;color:#fff;font-size:19px;font-weight:800}.cd-central-brand strong{font-size:18px;letter-spacing:-.04em}.cd-central-brand small{margin-left:3px;color:#64748b;font-size:11px}.cd-central-copy{margin:80px 0 20px}.cd-central-copy h1{margin:12px 0 18px;font-size:clamp(38px,4.4vw,62px);line-height:1.02;letter-spacing:-.07em}.cd-central-copy h1 em{color:#2563eb;font-style:normal}.cd-central-copy>p:last-child{max-width:410px;color:#64748b;font-size:14px;line-height:1.6}.cd-central-form{display:grid;gap:9px;max-width:430px}.cd-central-form label{font-size:12px;font-weight:750}.cd-central-form input{padding:15px 16px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#0f172a;font:inherit;outline:none}.cd-central-form input:focus{border-color:#2563eb;box-shadow:0 0 0 4px #2563eb17}.cd-central-form button{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:8px;padding:14px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:750;cursor:pointer;transition:transform .2s,box-shadow .2s}.cd-central-form button:hover{transform:translateY(-2px);box-shadow:0 10px 22px #2563eb35}.cd-central-help{margin-top:45px;color:#94a3b8;font-size:11px}.cd-central-help a{color:#2563eb;font-weight:700;text-decoration:none}.cd-central-visual{position:relative;display:grid;place-items:center;overflow:hidden;border-radius:28px;background:linear-gradient(145deg,#2563eb,#1d4ed8 50%,#0f172a);color:#fff}.cd-central-visual:before{content:'';position:absolute;inset:-35%;background:repeating-linear-gradient(135deg,transparent 0 30px,#ffffff0b 31px 32px);transform:rotate(8deg)}.cd-central-visual>div{position:relative;display:grid;justify-items:center;gap:18px;text-align:center}.cd-central-visual .cd-mark{display:grid;place-items:center;width:70px;height:70px;border-radius:20px;background:#fff;color:#2563eb;font-size:44px;font-weight:800;box-shadow:0 18px 40px #0f172a44}.cd-central-visual strong{font-size:28px;letter-spacing:-.06em}.cd-central-visual p{margin:0;color:#dbeafe;font-size:14px}.cd-central-orbit{position:absolute;border:1px solid #ffffff28;border-radius:50%;animation:cd-orbit 16s linear infinite}.orbit-one{width:440px;height:440px}.orbit-two{width:700px;height:700px;animation-direction:reverse;animation-duration:22s}@keyframes cd-orbit{to{transform:rotate(360deg)}}@media(max-width:800px){.cd-central-login{grid-template-columns:1fr;padding:0}.cd-central-login-card{min-height:100vh;border:0;border-radius:0;padding:38px 26px}.cd-central-copy{margin:80px 0 20px}.cd-central-visual{display:none}}
 
+@media screen {
+  :root[data-workspace-tenant="vitazza"] {
+    --sidebar: #12352c;
+    --sidebar-border: #ffffff24;
+    --sidebar-muted: #b6d2c6;
+  }
+
+  :root[data-workspace-tenant="vitazza"].dark {
+    --background: #101b17;
+    --card: #182720;
+    --popover: #20332a;
+    --secondary: #20332a;
+    --muted: #20332a;
+    --accent: #294235;
+    --border: #30483d;
+    --input: #456052;
+  }
+
+  [data-workspace-tenant="vitazza"] .vz-sidebar {
+    background: linear-gradient(157deg, #152e24, #123a34 52%, #0b1120);
+  }
+
+  [data-workspace-tenant="vitazza"] .vz-nav-group button > svg {
+    color: var(--sidebar-muted);
+  }
+
+  [data-workspace-tenant="vitazza"] .vz-nav-group button[aria-current="page"] {
+    background: #ffffff16;
+    border-color: var(--sidebar-border);
+  }
+
+  [data-workspace-tenant="vitazza"] .vz-inbox-hero::before {
+    background: radial-gradient(ellipse at 82% 48%, #39765e, transparent 44%), linear-gradient(108deg, #112f25, #193f32);
+  }
+
+  [data-workspace-tenant="vitazza"] .vz-inbox-hero h1 { color: #f5faf7; }
+  [data-workspace-tenant="vitazza"] .vz-inbox-hero h1 + p { color: #d3e6da; }
+  [data-workspace-tenant="vitazza"] .vz-heading-date { color: #bedfcb; }
+}
+
 @media print {
   :root:root {
     --vz-ink: #111;

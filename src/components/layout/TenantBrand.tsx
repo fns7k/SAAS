@@ -36,6 +36,7 @@ export function TenantBrand({ children, embedded }: { children: ReactNode; embed
   useEffect(() => {
     if (!brand) return;
     const root = document.documentElement;
+    if (!embedded) root.dataset.workspaceTenant = brand.slug;
     root.style.setProperty('--brand-primary', brand.primaryColor);
     root.style.setProperty('--brand-secondary', brand.secondaryColor);
 
@@ -49,6 +50,7 @@ export function TenantBrand({ children, embedded }: { children: ReactNode; embed
       favicon.type = 'image/svg+xml';
       favicon.href = '/studios-circle.svg';
     }
+    return () => { delete root.dataset.workspaceTenant; };
   }, [brand,embedded]);
 
   const theme = embedded ? brand?.theme : panelTheme;
