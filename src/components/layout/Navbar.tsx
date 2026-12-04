@@ -122,7 +122,10 @@ export function Navbar({ currentUser, currentView, aiStatus, waiting, onOpenMenu
     <div className="vz-nav-actions">
       <ThemeButton />
       {channelsAvailable && <details className="vz-popover">
-        <summary className="vz-channels-trigger">Canais <ChevronDown size={14} aria-hidden="true" /></summary>
+        <summary className="vz-channels-trigger" aria-label="Canais">
+          <Settings2 size={17} className="vz-channels-mobile-icon" aria-hidden="true" />
+          <span>Canais</span><ChevronDown size={14} className="vz-channels-chevron" aria-hidden="true" />
+        </summary>
         <div className="vz-popover-panel">
           <strong className="vz-popover-title">Status dos canais</strong>
           {channelsUnavailable ? <p role="status">Status dos canais indisponível.</p> :

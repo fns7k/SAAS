@@ -124,6 +124,7 @@ button:disabled { cursor: not-allowed; }
 .vz-icon-button:hover, .vz-channels-trigger:hover { transform: translateY(-1px); }
 .vz-channels-trigger { gap: 7px; min-height: 38px; padding-inline: 11px; font-size: 12px; font-weight: 680; }
 .vz-channels-trigger svg { color: var(--vz-accent); }
+.vz-channels-trigger .vz-channels-mobile-icon { display: none; }
 .vz-ai-status {
   display: inline-flex; align-items: center; gap: 7px; border-radius: 30px; padding: 5px 9px;
   border: 1px solid var(--vz-line); background: var(--card); color: var(--vz-muted);
@@ -418,11 +419,19 @@ body:has(.vz-drawer[open]) { overflow: hidden; }
   .vz-popover { position: static; }
   .vz-popover-panel { top: calc(100% + 4px); right: 12px; }
   .vz-ai-status { padding: 7px; }
-  .vz-inbox-hero { min-height: 142px; }
+  .vz-inbox-hero { min-height: 110px; padding-block: 14px; }
   .vz-inbox-hero .vz-heading-copy { max-width: min(90%, 350px); }
   .vz-inbox-hero img { right: -28px; width: min(60%, 310px); opacity: .36; mask-image: linear-gradient(90deg, transparent, #000 50%); }
   .vz-inbox-hero::before { background: linear-gradient(94deg, var(--card) 18%, var(--emerald-soft) 100%); }
-  .vz-main { padding-top: 17px; }
+  .vz-main { --vz-gutter: clamp(11px, 3.2vw, 22px); padding-top: 12px; }
+  .vz-page-heading { margin-bottom: 14px; }
+  .vz-navbar { padding-inline: clamp(9px, 2.4vw, 17px); }
+  .vz-navbar :is(.vz-icon-button, .vz-channels-trigger, .vz-profile summary) { min-height: 40px; }
+  .vz-navbar .vz-profile summary { justify-content: center; }
+  .vz-navbar .vz-channels-trigger { width: 40px; padding: 0; }
+  .vz-channels-trigger .vz-channels-mobile-icon { display: block; }
+  .vz-channels-trigger :is(span, .vz-channels-chevron) { display: none; }
+  .vz-main :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: 16px; }
   .vz-login { display: flex; flex-direction: column; align-items: stretch; justify-content: center; padding: 12px; gap: 12px; }
   .vz-login-content, .vz-login-visual { margin-inline: auto; width: min(100%, 480px); }
   .vz-login-content { padding: 26px 23px; gap: 26px; }

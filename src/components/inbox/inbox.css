@@ -883,6 +883,31 @@
   }
 }
 
+@media (max-width: 700px) {
+  .vit-inbox-mobile { position: sticky; top: 59px; z-index: 4; }
+  .vit-inbox-mobile button { min-height: 44px; font-size: .84rem; }
+  .vit-inbox-grid { min-height: 350px; height: calc(100dvh - 243px); }
+  .vit-inbox-queue-tools { gap: 8px; padding: 10px; }
+  .vit-inbox-list-item { min-height: 56px; }
+  .vit-inbox-message { max-width: 96%; }
+  .vit-inbox-composer { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .vit-inbox-actions { gap: 4px; }
+  .vit-inbox-actions :is(button,summary) { min-height: 38px; }
+}
+
+@media (max-width: 700px) and (prefers-reduced-motion: no-preference) {
+  .vit-inbox-grid[data-pane="queue"] > .vit-inbox-queue,
+  .vit-inbox-grid[data-pane="chat"] > .vit-inbox-chat,
+  .vit-inbox-grid[data-pane="case"] > .vit-inbox-case {
+    animation: vit-inbox-pane-enter .18s ease-out both;
+  }
+}
+
+@keyframes vit-inbox-pane-enter {
+  from { opacity: .74; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vit-inbox-queue-skeleton span,
   .vit-inbox-spinner {

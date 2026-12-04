@@ -103,10 +103,29 @@ body:has(.cd-matrix) { overflow-x: hidden; }
 @media (max-width: 700px) {
   .matrix-story-grid,.matrix-white-label { grid-template-columns: minmax(0,1fr); }
   .matrix-story-visual { position: relative; top: auto; min-height: 12rem; }
-  .matrix-hero .cd-site-hero-actions { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .cd-matrix .matrix-hero { min-height: auto; padding-block: clamp(2.8rem, 9svh, 5rem) 4.8rem; }
+  .matrix-hero .cd-site-hero-actions { width: min(100%, 23rem); margin-inline: auto; grid-template-columns: minmax(0,1fr); }
+  .matrix-hero .cd-site-hero-actions .cd-button { min-height: 48px; }
+  .matrix-hero .cd-site-kicker { max-width: 32ch; margin-inline: auto; line-height: 1.6; }
+  .cd-matrix .cd-site-section { padding-block: 3.4rem; }
+  .cd-matrix .cd-site-section h2 { font-size: clamp(2.25rem, 8vw, 3.5rem); }
+  .cd-matrix .cd-navigation[data-open="true"] { max-height: calc(100dvh - 5rem); overflow-y: auto; }
+  .cd-matrix .cd-site-actions { grid-template-columns: auto minmax(0,1fr); }
+  .cd-matrix .cd-site-actions .circle-editorial-button { min-height: 44px; text-align: center; }
+  .cd-matrix .cd-lead-form :is(input, select, textarea) { font-size: 16px; }
+  .matrix-footer-cta { padding-block: 3rem; }
+  .matrix-footer-cta h2 { font-size: clamp(2.45rem, 10vw, 4rem); }
   .cd-matrix .matrix-hero h1 { font-size: clamp(2.7rem, 10vw, 4.75rem); }
   .matrix-architecture-grid,.matrix-architecture-panel { grid-template-columns: minmax(0,1fr); }
   .matrix-architecture-options { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .matrix-architecture-options button { font-size: .83rem; padding-inline: .6rem; gap: .45rem; }
+}
+@media (max-width: 700px) and (prefers-reduced-motion: no-preference) {
+  .matrix-architecture-copy { animation: matrix-mobile-enter .2s ease-out both; }
+  .cd-matrix .cd-navigation[data-open="true"] { animation: matrix-mobile-enter .18s ease-out both; }
+}
+@keyframes matrix-mobile-enter {
+  from { opacity: .72; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 @media (prefers-reduced-motion: reduce) { .matrix-story-visual { position: relative; top: auto; } }

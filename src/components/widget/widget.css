@@ -567,6 +567,9 @@
 }
 
 @media (max-width: 480px) {
+  .vt-widget__composer { padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+  .vt-widget__send { min-height: 44px; }
+  .vt-widget__handoff { min-height: 44px; }
   .vt-widget__reset span {
     display: none;
   }

@@ -27,7 +27,7 @@ export function MatrixArchitecture() {
         </button>)}
       </div>
       <div id="matrix-architecture-panel" className="matrix-architecture-panel" aria-live="polite">
-        <div className="matrix-architecture-copy"><h3>{current.title}</h3><p>{current.description}</p></div>
+        <div key={current.title} className="matrix-architecture-copy"><h3>{current.title}</h3><p>{current.description}</p></div>
         <div className="matrix-flow">
           {current.steps.map(({name, detail, icon: Icon}, index) => <div className="matrix-flow-item" key={name}>
             {index > 0 && selected > 0 && <ArrowDown className="matrix-flow-arrow" size={17} aria-hidden="true" />}
