@@ -3,6 +3,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { integrationApiScopes, integrationProductsPath } from '../shared/integrationApi.js';
 import { phoneNumberRegex } from '../shared/phone.js';
+import { resolveMarketingPlanSlug } from '../shared/marketingPlans.js';
 import { cookieToken, currentUser, HttpError, login, logout, passwordHash, requireStaff, userColumns } from './auth.js';
 import { audit, getAIConfig, one, query, rows, tenantId, transaction, vitazzaTenantId, withoutTenant } from './db.js';
 import * as conversations from './conversations.js';
@@ -89,7 +90,7 @@ apiRouter.post('/public/leads', route(async (req, res) => withoutTenant(async ()
     planSlug: z.string().trim().max(80).optional(), extraPackage:z.enum(aiCreditPackageCodes).optional(),
     message: z.string().max(4000).default('') }).refine(value=>!(value.planSlug&&value.extraPackage),
       'Selecione um plano ou um pacote extra, não ambos.'), req);
-  const planSlug=data.planSlug || null;
+  const planSlug=data.planSlug ? resolveMarketingPlanSlug(data.planSlug) : null;
   if(planSlug && !await one('SELECT 1 FROM plans WHERE slug=$1 AND active',[planSlug]))
     throw new HttpError(400,'Selecione um plano ativo.');
   const lead = await one(`INSERT INTO commercial_leads(name,company,whatsapp,email,plan_slug,extra_package,message)

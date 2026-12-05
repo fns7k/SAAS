@@ -22,6 +22,7 @@ import { ParallaxLayer } from '../motion/ParallaxLayer';
 import { MatrixArchitecture } from './MatrixArchitecture';
 import { MatrixStory } from './MatrixStory';
 import { aiCreditPackageCodes, aiCreditPackages, type AICreditPackageCode } from '../../../shared/aiCreditPackages';
+import { marketingPlans, marketingPlanSlugs, type MarketingPlanSlug } from '../../../shared/marketingPlans';
 import '@fontsource/cormorant-garamond/latin-400.css';
 import '@fontsource/cormorant-garamond/latin-400-italic.css';
 import '@fontsource/cormorant-garamond/latin-500.css';
@@ -48,50 +49,33 @@ type Plan = {
 };
 
 const extraPackages = aiCreditPackageCodes.map(code => ({ code, ...aiCreditPackages[code] }));
-const legacySetupFees: Record<string, number> = { essencial: 14900, profissional: 29900 };
-const planOrder = ['essencial', 'profissional', 'enterprise'] as const;
-type PlanSlug = (typeof planOrder)[number];
+const legacySetupFees: Record<string, number> = { profissional: 29900 };
+const planOrder = marketingPlanSlugs;
+type PlanSlug = MarketingPlanSlug;
 type MarketingPlan = Plan & { slug: PlanSlug };
 
-const planTitles: Record<PlanSlug, string> = {
-  essencial: 'Essencial',
-  profissional: 'Profissional',
-  enterprise: 'Grande empresa',
-};
-
 const planTaglines: Record<PlanSlug, string> = {
-  essencial: 'Para começar a atender melhor sem mexer no seu site.',
-  profissional: 'Para vender e atender no site e no WhatsApp com a sua marca.',
-  enterprise: 'Para quem atende em grande volume e precisa de integrações e acompanhamento dedicado.',
+  profissional: 'Para operações que precisam de atendimento omnichannel completo, com IA e equipe humana no mesmo lugar.',
+  enterprise: 'Para empresas que exigem marca 100% própria, domínio dedicado, volume ampliado e implantação assistida.',
 };
 
 const planBenefits: Record<PlanSlug, string[]> = {
-  essencial: [
-    '3.000 créditos de IA por mês',
-    'Até 3 atendentes ao mesmo tempo',
-    'Até 3 equipes (setores)',
-    'Chat no site com a sua marca',
-    'Endereço próprio da empresa',
-    'IA treinada com os seus documentos principais',
-    'A conversa passa para uma pessoa quando precisa',
-  ],
   profissional: [
-    '10.000 créditos de IA por mês',
-    'Até 10 atendentes ao mesmo tempo',
-    'Até 10 equipes, incluindo áreas internas',
-    'WhatsApp da sua empresa conectado',
-    'Seu endereço: atendimento.suaempresa.com.br',
-    'IA treinada no seu catálogo de produtos',
-    'Respostas prontas para as perguntas mais comuns',
-    'Relatórios simples de atendimento',
+    'Widget leve sob demanda + WhatsApp Cloud API',
+    'IA treinada na sua base de conhecimento (RAG)',
+    'Franquia mensal de créditos de IA',
+    'Central Humana com transbordo imediato',
+    'Histórico completo das conversas',
+    'Métricas de atendimento',
   ],
   enterprise: [
-    '50.000 créditos de IA por mês',
-    'Atendentes e equipes ilimitados',
-    'Sua marca em tudo: nada da Circle aparece',
-    'Integrações com os seus sistemas e automações',
-    'Registro de acessos e proteção de dados (LGPD)',
-    'Time dedicado para colocar tudo no ar com você',
+    'White-Label completo: marca 100% própria',
+    'Domínio ou subdomínio dedicado',
+    'Identidade visual e widget personalizados por empresa',
+    'Múltiplos setores e atendentes',
+    'Volume ampliado de créditos de IA',
+    'API e Webhooks dedicados',
+    'Implantação assistida pelo nosso time',
   ],
 };
 
@@ -127,53 +111,65 @@ const whiteLabelTenants = [
 
 const comparisonRows = [
   {
+    label: 'Mensalidade',
+    hint: 'Valor mensal do plano',
+    values: { profissional: 'R$ 400/mês', enterprise: 'A partir de R$ 999/mês ou sob cotação' },
+  },
+  {
+    label: 'Canais de atendimento',
+    hint: 'Widget leve carregado sob demanda e WhatsApp oficial',
+    values: { profissional: 'Widget + WhatsApp Cloud API', enterprise: 'Widget personalizado + WhatsApp Cloud API' },
+  },
+  {
+    label: 'IA com a sua base de conhecimento',
+    hint: 'Respostas com base nos seus documentos e catálogo (RAG)',
+    values: { profissional: true, enterprise: true },
+  },
+  {
     label: 'Créditos de IA por mês',
-    hint: 'Já incluídos na mensalidade; cada resposta automática usa créditos',
-    values: { essencial: '3.000', profissional: '10.000', enterprise: '50.000' },
+    hint: 'Cada resposta automática consome créditos',
+    values: { profissional: 'Franquia mensal', enterprise: 'Volume ampliado' },
   },
   {
-    label: 'Atendentes ao mesmo tempo',
-    hint: 'Pessoas da sua equipe atendendo juntas',
-    values: { essencial: 'Até 3', profissional: 'Até 10', enterprise: 'Ilimitados' },
+    label: 'Central Humana',
+    hint: 'Transbordo imediato para a equipe, com todo o histórico',
+    values: { profissional: true, enterprise: true },
   },
   {
-    label: 'Equipes (setores)',
-    hint: 'Como as conversas são divididas entre áreas',
-    values: { essencial: 'Até 3', profissional: 'Até 10 + áreas internas', enterprise: 'Ilimitadas' },
+    label: 'Histórico e métricas',
+    hint: 'Acompanhamento das conversas e da operação',
+    values: { profissional: true, enterprise: true },
   },
   {
-    label: 'Chat com a sua marca no site',
-    hint: 'Logo, cores e saudação da sua empresa',
-    values: { essencial: true, profissional: true, enterprise: true },
+    label: 'Setores e atendentes',
+    hint: 'Como as conversas são divididas entre equipes',
+    values: { profissional: 'Até 10 atendentes e 10 setores', enterprise: 'Múltiplos setores e atendentes' },
   },
   {
-    label: 'WhatsApp da sua empresa',
-    hint: 'Número verificado, sem risco de bloqueio',
-    values: { essencial: false, profissional: true, enterprise: true },
+    label: 'White-Label completo',
+    hint: 'Marca, identidade visual e widget 100% da sua empresa',
+    values: { profissional: false, enterprise: true },
   },
   {
-    label: 'Endereço próprio',
+    label: 'Domínio ou subdomínio dedicado',
     hint: 'O endereço que o seu cliente acessa para falar com você',
-    values: { essencial: 'Endereço da empresa', profissional: 'Seu endereço próprio', enterprise: 'Seu endereço próprio' },
+    values: { profissional: false, enterprise: true },
   },
   {
-    label: 'IA com o seu conteúdo',
-    hint: 'Ela responde com base nos seus produtos e documentos',
-    values: { essencial: 'Documentos principais', profissional: true, enterprise: true },
+    label: 'API e Webhooks dedicados',
+    hint: 'Integração com os sistemas que você já usa',
+    values: { profissional: false, enterprise: true },
   },
   {
-    label: 'Integrações e automações',
-    hint: 'Conecta com os sistemas que você já usa',
-    values: { essencial: false, profissional: 'Relatórios', enterprise: 'Completo' },
-  },
-  {
-    label: 'Segurança e LGPD',
-    hint: 'Privacidade, registro de acessos e proteção de dados',
-    values: { essencial: true, profissional: true, enterprise: 'Avançado + implantação dedicada' },
+    label: 'Implantação assistida',
+    hint: 'Nosso time configura o ambiente com você',
+    values: { profissional: 'Ativação guiada', enterprise: 'Assistida e dedicada' },
   },
 ] as const;
 
 const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const centsCurrency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2 });
+const formatCents = (cents: number) => (cents % 100 ? centsCurrency : currency).format(cents / 100);
 const faqs = [
   ['Sou leigo em tecnologia. Consigo usar?', 'Sim — e é justamente por isso que existe a implantação assistida. A gente cria o ambiente, instala o chat no seu site, conecta o WhatsApp e treina a IA com o seu material. Você só acompanha e aprova.'],
   ['Preciso trocar o meu site?', 'Não. Você cola uma única linha de código no seu site e o chat aparece com a sua marca. O seu site continua exatamente como está.'],
@@ -316,7 +312,7 @@ function LeadCaptureForm({
           <option value="">Plano de interesse</option>
           {orderedPlans.map(plan => (
             <option value={plan.slug} key={plan.id}>
-              {planTitles[plan.slug] ?? plan.name}
+              {marketingPlans[plan.slug].leadLabel}
             </option>
           ))}
         </select>
@@ -403,7 +399,6 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
       setPlans(
         data.map(plan => ({
           ...plan,
-          monthlyPriceCents: plan.slug === 'enterprise' && plan.monthlyPriceCents === 0 ? 69900 : plan.monthlyPriceCents,
           setupFeeCents: plan.setupFeeCents === undefined ? (legacySetupFees[plan.slug] ?? null) : plan.setupFeeCents,
         })),
       );
@@ -691,10 +686,10 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
           <div className="cd-section-heading flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between" data-reveal>
             <div>
               <p className="cd-site-kicker tracking-[0.25em]">Planos · implantação assistida</p>
-              <h2 className="font-serif text-[#0B1F3A] leading-[0.95] tracking-tight">Comece do seu jeito.</h2>
+              <h2 className="font-serif text-[#0B1F3A] leading-[0.95] tracking-tight">Dois planos. Operação completa.</h2>
             </div>
             <p className="max-w-md text-[15px] leading-relaxed text-[#475E7A]">
-              Preço mensal claro, sem taxa escondida. Todos os planos já incluem o chat com a sua marca e a passagem para uma pessoa quando o cliente precisa. Você cresce quando quiser.
+              Atendimento omnichannel com IA e Central Humana no Profissional. Marca 100% própria, domínio dedicado e implantação assistida no Enterprise / White-Label.
             </p>
           </div>
 
@@ -714,20 +709,23 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
               orderedPlans.map(plan => (
                 <article key={plan.id} data-reveal className={plan.slug === 'profissional' ? 'featured' : ''}>
                   <header className="cd-plan-heading">
-                    <h3>{planTitles[plan.slug]}</h3>
+                    <h3>{marketingPlans[plan.slug].title}</h3>
                     {plan.slug === 'profissional' && <span className="cd-plan-badge">Mais escolhido</span>}
                   </header>
                   <p className="mt-2 text-xs leading-relaxed text-[#475E7A]">{planTaglines[plan.slug]}</p>
                   <div className="cd-price">
-                    {plan.slug === 'enterprise' && <span className="cd-price-prefix">A partir de</span>}
+                    {marketingPlans[plan.slug].startingAt && <span className="cd-price-prefix">A partir de</span>}
                     <span className="cd-price-amount">
-                      {currency.format(plan.monthlyPriceCents / 100)} <small>/mês</small>
+                      {currency.format(marketingPlans[plan.slug].monthlyPriceCents / 100)}
+                      {marketingPlans[plan.slug].startingAt ? '+' : ''} <small>/mês</small>
                     </span>
                   </div>
                   <p className="cd-plan-setup text-sm text-[#475E7A]">
-                    {plan.setupFeeCents == null
-                      ? 'Configuração sob consulta'
-                      : `Configuração única: ${currency.format(plan.setupFeeCents / 100)}`}
+                    {plan.setupFeeCents != null
+                      ? `Configuração única: ${formatCents(plan.setupFeeCents)}${plan.slug === 'enterprise' ? ' · ou sob cotação personalizada' : ''}`
+                      : plan.slug === 'enterprise'
+                        ? 'Ou sob cotação personalizada, com implantação assistida'
+                        : 'Configuração sob consulta'}
                   </p>
                   <ul>
                     {planBenefits[plan.slug].map(benefit => (
@@ -738,7 +736,7 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
                     ))}
                   </ul>
                   <button type="button" className="cd-button cd-plan-action" onClick={() => openLead(plan.slug)}>
-                    {plan.slug === 'enterprise' ? 'Falar com vendas' : 'Contratar ' + planTitles[plan.slug]}{' '}
+                    {plan.slug === 'enterprise' ? 'Solicitar proposta' : 'Contratar Profissional'}{' '}
                     <ArrowRight size={16} aria-hidden="true" />
                   </button>
                 </article>
@@ -763,9 +761,8 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
                 <thead>
                   <tr className="border-b border-[#D6E2F0] bg-[#F6F9FC]/60 text-xs uppercase tracking-[0.18em] text-[#475E7A]">
                     <th className="px-6 py-3.5 font-semibold">O que você recebe</th>
-                    <th className="px-6 py-3.5 font-semibold text-[#0B1F3A]">Essencial</th>
                     <th className="px-6 py-3.5 font-semibold text-[#1D4ED8]">Profissional</th>
-                    <th className="px-6 py-3.5 font-semibold text-[#0B1F3A]">Enterprise</th>
+                    <th className="px-6 py-3.5 font-semibold text-[#0B1F3A]">Enterprise / White-Label</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#D6E2F0]">

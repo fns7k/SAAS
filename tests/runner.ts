@@ -614,6 +614,16 @@ async function run() {
     await call('/master/commercial-leads/'+commercialLead.id,200,{...staff,method:'PATCH',body:{status:'CONTACTED'}});
     assert.ok((await call<Array<{id:string;status:string}>>('/master/commercial-leads',200,staff))
       .data.some(lead=>lead.id===commercialLead.id&&lead.status==='CONTACTED'));
+    const {lead:enterpriseLead}=(await call<{lead:{id:string}}>('/public/leads',201,{body:{
+      name:'Enterprise teste',company:'Empresa teste',whatsapp:'+5511999999999',email:'enterprise@example.test',
+      planSlug:'Enterprise / White-Label (R$ 999+/mês)',message:'Proposta White-Label',
+    }})).data;
+    await call('/public/leads',201,{body:{
+      name:'Profissional teste',company:'Empresa teste',whatsapp:'+5511999999999',email:'pro@example.test',
+      planSlug:'Profissional (R$ 400/mês)',
+    }});
+    assert.ok((await call<Array<{id:string;planSlug:string|null}>>('/master/commercial-leads',200,staff))
+      .data.some(lead=>lead.id===enterpriseLead.id&&lead.planSlug==='enterprise'));
     const {lead:packageLead}=(await call<{lead:{id:string}}>('/public/leads',201,{body:{
       name:'Recarga teste',company:'Empresa teste',whatsapp:'+5511999999999',email:'recarga@example.test',
       extraPackage:'credits-3000',message:'Solicitação de recarga',
