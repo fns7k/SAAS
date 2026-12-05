@@ -119,6 +119,7 @@ body:has(.cd-site) { overflow-x: clip; }
   transform: scaleX(var(--cd-heading-progress, 1)); transform-origin: left center;
 }
 .cd-feature-grid-light, .cd-plans, .cd-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.cd-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cd-feature-grid-light { position: relative; }
 .cd-feature-connections { display: none; }
 @media (min-width: 921px) {

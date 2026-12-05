@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useEntrance, useViewportEntrance } from '../../animations';
 import { api, type AICreditPackageRequest, type CommercialLead, type PlanFeatures, type PlanRecord, type TenantRecord } from '../../api/client';
 import { getAICreditPackage } from '../../../shared/aiCreditPackages';
+import { marketingPlanLabel } from '../../../shared/marketingPlans';
 
 export const featureLabels: Record<keyof PlanFeatures,string> = {
   siteChat:'Chat no site', openaiAI:'IA OpenAI', whatsappMeta:'WhatsApp Meta', orderManagement:'Pedidos e entregas',
@@ -22,7 +23,7 @@ function planOption(plan:PlanRecord) {
 function leadInterest(lead:CommercialLead) {
   const pack = lead.extraPackage ? getAICreditPackage(lead.extraPackage) : undefined;
   return pack ? `Pacote extra: +${pack.credits.toLocaleString('pt-BR')} créditos (${formatBRL.format(pack.priceCents / 100)} · não expiram)` :
-    lead.planSlug || 'Não informado';
+    (lead.planSlug ? marketingPlanLabel(lead.planSlug) : 'Não informado');
 }
 
 export function MasterView({ onLogout }: { onLogout: () => Promise<void> }) {
