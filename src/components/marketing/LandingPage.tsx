@@ -719,11 +719,11 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
                     </span>
                   </div>
                   <p className="cd-plan-setup text-sm text-[#475E7A]">
-                    {plan.slug === 'enterprise'
-                      ? 'Ou sob cotação personalizada, com implantação assistida'
-                      : plan.setupFeeCents == null
-                        ? 'Configuração sob consulta'
-                        : `Configuração única: ${currency.format(plan.setupFeeCents / 100)}`}
+                    {plan.setupFeeCents != null
+                      ? `Configuração única: ${currency.format(plan.setupFeeCents / 100)}${plan.slug === 'enterprise' ? ' · ou sob cotação personalizada' : ''}`
+                      : plan.slug === 'enterprise'
+                        ? 'Ou sob cotação personalizada, com implantação assistida'
+                        : 'Configuração sob consulta'}
                   </p>
                   <ul>
                     {planBenefits[plan.slug].map(benefit => (
