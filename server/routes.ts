@@ -10,7 +10,7 @@ import * as conversations from './conversations.js';
 import * as catalog from './catalog.js';
 import { importContacts, previewContactImport } from './contact-import.js';
 import * as operations from './operations.js';
-import { channelEnabled, channels, listIntegrations, testConnection, verifyMetaSignature, sendWhatsApp, requestPhoneCall, listMetaTemplates, metaSettings } from './integrations.js';
+import { channelEnabled, channels, listIntegrations, testConnection, verifyMetaSignature, sameSecret, sendWhatsApp, requestPhoneCall, listMetaTemplates, metaSettings } from './integrations.js';
 import { dispatchCampaign } from './campaigns.js';
 import { deliverWebhook, validateWebhookUrl, webhookEventTypes } from './webhooks.js';
 import { effectiveAIConfig, openaiService } from './openai.js';
@@ -1244,7 +1244,7 @@ apiRouter.post('/integrations/:channel/test', route(async (req, res) => {
 }));
 apiRouter.get('/integrations/whatsapp/webhook', route(async (req, res) => {
   const { verifyToken:token } = await metaSettings();
-  if (!token || req.query['hub.mode'] !== 'subscribe' || req.query['hub.verify_token'] !== token ||
+  if (!token || req.query['hub.mode'] !== 'subscribe' || !sameSecret(token,req.query['hub.verify_token']) ||
     typeof req.query['hub.challenge'] !== 'string') throw new HttpError(403, 'Verificação inválida.');
   res.type('text/plain').send(req.query['hub.challenge']);
 }));

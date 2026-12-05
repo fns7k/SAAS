@@ -81,6 +81,12 @@ export async function testConnection(channel: IntegrationChannel, origin?: strin
   }
 }
 
+export function sameSecret(expected: string | undefined, received: unknown) {
+  if (!expected || typeof received !== 'string') return false;
+  const hash = (value: string) => createHmac('sha256', 'circle-compare').update(value).digest();
+  return timingSafeEqual(hash(expected), hash(received));
+}
+
 export function verifyMetaSignature(secret: string | undefined, body: Buffer | undefined, header?: string) {
   if (!secret || !body || !header || !/^sha256=[a-f0-9]{64}$/.test(header)) return false;
   const expected = createHmac('sha256', secret).update(body).digest();
@@ -109,8 +115,8 @@ export async function requestPhoneCall(phone: string, direction: 'INBOUND' | 'OU
   const endpoint = legacyEnv('PHONE_PROVIDER_URL');
   const token = legacyEnv('PHONE_PROVIDER_TOKEN');
   if (!endpoint) throw new HttpError(503, 'Provedor telefônico não configurado.');
-  const url = new URL(endpoint);
-  if (url.protocol !== 'https:') throw new HttpError(409, 'O endpoint telefônico precisa usar HTTPS.');
+  const url = URL.parse(endpoint);
+  if (!url || url.protocol !== 'https:') throw new HttpError(409, 'O endpoint telefônico precisa usar HTTPS.');
   try {
     const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ to: phone, direction }), redirect: 'error', signal: AbortSignal.timeout(10000) });
     const result = await response.json() as { id?: string; status?: string };
@@ -125,16 +131,31 @@ export async function listMetaTemplates() {
   const {version,businessId:waba,accessToken:token}=await metaSettings();
   if(!version||!/^v\d+\.\d+$/.test(version)||!waba||!/^\d+$/.test(waba)||!token)throw new HttpError(503,'Configure WABA ID e credenciais Meta.');
   const url=new URL(`https://graph.facebook.com/${version}/${waba}/message_templates`); url.searchParams.set('fields','name,language,category,status,components'); url.searchParams.set('limit','100');
-  const response=await fetch(url,{headers:{Authorization:`Bearer ${token}`},redirect:'error',signal:AbortSignal.timeout(10000)});
-  if(!response.ok)throw new HttpError(502,'Meta não retornou templates.');
-  return (await response.json()) as {data:Array<{name:string;language:string;category:string;status:string;components:Array<{type:string;text?:string}>}>};
+  try {
+    const response=await fetch(url,{headers:{Authorization:`Bearer ${token}`},redirect:'error',signal:AbortSignal.timeout(10000)});
+    if(!response.ok){await response.body?.cancel();throw new Error();}
+    const result=(await response.json()) as {data:Array<{name:string;language:string;category:string;status:string;components:Array<{type:string;text?:string}>}>};
+    if(!Array.isArray(result?.data)||result.data.some(item=>!item||typeof item.name!=='string'||!Array.isArray(item.components)))throw new Error();
+    return result;
+  } catch {
+    throw new HttpError(502,'Meta não retornou templates.');
+  }
+}
+
+export async function whatsappConfigured() {
+  const meta=await metaSettings();
+  return Boolean(whatsappUrl(meta,'/messages')&&meta.accessToken);
 }
 
 export async function sendWhatsAppTemplate(phone:string, name:string, language:string, parameters:string[]) {
   const meta=await metaSettings(), url=whatsappUrl(meta,'/messages'), token=meta.accessToken;
   if(!phone||!url||!token||!await channelEnabled('whatsapp'))throw new HttpError(503,'Envio WhatsApp indisponível.');
   const components = parameters.length ? [{type:'body',parameters:parameters.map(text=>({type:'text',text}))}] : [];
-  const response=await fetch(url,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'template',template:{name,language:{code:language},...(components.length ? {components} : {})}}),redirect:'error',signal:AbortSignal.timeout(10000)});
-  if(!response.ok){await response.body?.cancel();throw new HttpError(502,'A Meta não confirmou o template WhatsApp.');}
-  await response.body?.cancel();
+  let ok=false;
+  try {
+    const response=await fetch(url,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'template',template:{name,language:{code:language},...(components.length ? {components} : {})}}),redirect:'error',signal:AbortSignal.timeout(10000)});
+    await response.body?.cancel();
+    ok=response.ok;
+  } catch { ok=false; }
+  if(!ok)throw new HttpError(502,'A Meta não confirmou o template WhatsApp.');
 }
