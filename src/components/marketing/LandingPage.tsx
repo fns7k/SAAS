@@ -168,6 +168,7 @@ const comparisonRows = [
 ] as const;
 
 const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const preciseCurrency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const faqs = [
   ['Sou leigo em tecnologia. Consigo usar?', 'Sim — e é justamente por isso que existe a implantação assistida. A gente cria o ambiente, instala o chat no seu site, conecta o WhatsApp e treina a IA com o seu material. Você só acompanha e aprova.'],
   ['Preciso trocar o meu site?', 'Não. Você cola uma única linha de código no seu site e o chat aparece com a sua marca. O seu site continua exatamente como está.'],
@@ -720,7 +721,7 @@ export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
                   </div>
                   <p className="cd-plan-setup text-sm text-[#475E7A]">
                     {plan.setupFeeCents != null
-                      ? `Configuração única: ${currency.format(plan.setupFeeCents / 100)}${plan.slug === 'enterprise' ? ' · ou sob cotação personalizada' : ''}`
+                      ? `Configuração única: ${preciseCurrency.format(plan.setupFeeCents / 100)}${plan.slug === 'enterprise' ? ' · ou sob cotação personalizada' : ''}`
                       : plan.slug === 'enterprise'
                         ? 'Ou sob cotação personalizada, com implantação assistida'
                         : 'Configuração sob consulta'}
