@@ -1,6 +1,6 @@
 import { HttpError } from './auth.js';
 import { audit, one, query, rows, transaction } from './db.js';
-import { channelEnabled, sendWhatsAppTemplate } from './integrations.js';
+import { channelEnabled, sendWhatsAppTemplate, whatsappConfigured } from './integrations.js';
 import type { User } from './types.js';
 
 type Campaign = {
@@ -19,6 +19,7 @@ export async function dispatchCampaign(id: string, actor?: User) {
     if (current.status === 'RUNNING') throw new HttpError(409, 'A campanha já está sendo processada.');
     if (!current.templateId) throw new HttpError(409, 'Associe um template aprovado à campanha antes de disparar.');
     if (!await channelEnabled('whatsapp')) throw new HttpError(409, 'Ative o canal WhatsApp antes do disparo.');
+    if (!await whatsappConfigured()) throw new HttpError(409, 'Configure as credenciais da WhatsApp Cloud API antes do disparo.');
     const template = await one<{ name: string; language: string; body: string; providerStatus: string }>(
       `SELECT name,language,body,provider_status AS "providerStatus" FROM whatsapp_templates WHERE id=$1`,
       [current.templateId],

@@ -885,6 +885,29 @@ async function run() {
     assert.equal((await call<{name:string}>('/branding',200,{host:'chat.oficina.test'})).data.name,branding.name);
     assert.equal((await call<{monthlyAllowance:number}>('/ai/credits',200,otherStaff)).data.monthlyAllowance,80);
     await call('/reports/overview',200,otherStaff);
+    type ChannelState = {channel:string;configured:boolean};
+    const whatsappState = (list:ChannelState[]) => list.find(item=>item.channel==='whatsapp');
+    assert.equal(whatsappState((await call<ChannelState[]>('/integrations',200,otherStaff)).data)?.configured,false);
+    const isolatedMeta = {version:'v21.0',phoneId:'990000000000001',businessId:'990000000000002',
+      accessToken:'token-isolado-da-oficina',appSecret:'segredo-isolado-da-oficina',verifyToken:'verificacao-isolada-da-oficina'};
+    const savedMeta = await call<ChannelState[]>('/integrations/whatsapp/credentials',200,{...otherStaff,method:'PUT',body:isolatedMeta});
+    assert.equal(whatsappState(savedMeta.data)?.configured,true);
+    for (const response of [savedMeta,await call('/integrations',200,otherStaff),await call('/integrations',200,staff)]) {
+      const text = JSON.stringify(response.data);
+      for (const secret of [isolatedMeta.accessToken,isolatedMeta.appSecret,isolatedMeta.verifyToken]) assert.ok(!text.includes(secret));
+    }
+    const verifyPath = '/integrations/whatsapp/webhook?hub.mode=subscribe&hub.challenge=ok&hub.verify_token=';
+    assert.equal((await call(verifyPath+isolatedMeta.verifyToken,200,secondaryHost)).data,'ok');
+    await call(verifyPath+isolatedMeta.verifyToken,403);
+    await call(verifyPath+process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN,403,secondaryHost);
+    const isolatedPayload = JSON.stringify({entry:[{changes:[{value:{metadata:{phone_number_id:isolatedMeta.phoneId},
+      messages:[{id:'isolado-1',from:'5511900001111',text:{body:'Mensagem para a oficina'}}]}}]}]});
+    const isolatedSignature = 'sha256='+createHmac('sha256',isolatedMeta.appSecret).update(isolatedPayload).digest('hex');
+    assert.equal((await fetch(root+'/integrations/whatsapp/webhook',{method:'POST',body:isolatedPayload,
+      headers:{'Content-Type':'application/json','X-Hub-Signature-256':isolatedSignature}})).status,403);
+    assert.equal((await query(`SELECT 1 FROM messages WHERE external_id='whatsapp:isolado-1'`)).rowCount,0);
+    assert.equal((await query(`SELECT count(DISTINCT tenant_id)::int AS total FROM channel_connections WHERE channel='whatsapp'
+      AND config->>'phoneId'=$1`,[isolatedMeta.phoneId])).rows[0].total,1);
     const internal = (await call<{id:string}>('/company/departments',201,{ ...otherStaff,body:{name:'Financeiro',customerVisible:false} })).data;
     const ticket = (await call<Conversation>('/conversations/internal',201,{ ...otherStaff,
       body:{departmentId:internal.id,subject:'Chamado financeiro',content:'Pedido pelo painel'} })).data;
