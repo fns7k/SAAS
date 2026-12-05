@@ -134,9 +134,9 @@ export async function listMetaTemplates() {
   try {
     const response=await fetch(url,{headers:{Authorization:`Bearer ${token}`},redirect:'error',signal:AbortSignal.timeout(10000)});
     if(!response.ok){await response.body?.cancel();throw new Error();}
-    const result=(await response.json()) as {data?:Array<{name:string;language:string;category:string;status:string;components?:Array<{type:string;text?:string}>}>};
-    if(!Array.isArray(result?.data))throw new Error();
-    return {data:result.data.map(item=>({...item,components:Array.isArray(item.components)?item.components:[]}))};
+    const result=(await response.json()) as {data:Array<{name:string;language:string;category:string;status:string;components:Array<{type:string;text?:string}>}>};
+    if(!Array.isArray(result?.data)||result.data.some(item=>!item||typeof item.name!=='string'||!Array.isArray(item.components)))throw new Error();
+    return result;
   } catch {
     throw new HttpError(502,'Meta não retornou templates.');
   }
